@@ -286,5 +286,5 @@ with ui.column().classes('w-full h-screen flex flex-col p-0 m-0'):
                 .props('borderless dark') \
                 .on('keydown.enter', send_message)
             send_btn = ui.button('发送', on_click=send_message).classes('bg-[#b478e8] text-white px-6 h-10 rounded-lg shadow-md')
-
+render_port = int(os.environ.get("PORT", 8080))
 ui.run(title="私人助理", dark=True, port=8080)
