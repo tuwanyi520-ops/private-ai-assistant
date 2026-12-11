@@ -142,7 +142,8 @@ async def send_message():
     render_messages.refresh()
     
     with chat_container:
-        with ui.row().classes('w-full justify-start'):
+        temp_row = ui.row().classes('w-full justify-start') # 👈 接住这个临时的行
+        with temp_row:
             with ui.chat_message(name='AI 助理', sent=False, avatar='https://robohash.org/ai.png').classes('w-full max-w-[92%] lg:max-w-[88%]') as ai_container:
                 with ui.row().classes('items-center gap-2') as loading_row:
                     ui.spinner(size='sm', color='white')
@@ -196,7 +197,11 @@ async def send_message():
         send_btn.enable()
         input_box.run_method('focus')
         
-        if get_current_chat_id() != target_chat_id:
+        # 👈 如果还在当前对话，删除刚才的临时气泡，并触发整体重绘
+        if get_current_chat_id() == target_chat_id:
+            temp_row.delete() # 删掉临时行
+            render_messages.refresh() # 此时历史记录里已经存了AI的回答，重绘出来
+        else:
             history_list.refresh()
 
 # ================= 5. 全局 CSS 与 JS =================
