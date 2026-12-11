@@ -81,13 +81,18 @@ def clear_current_chat():
 @ui.refreshable
 def render_messages():
     chat = get_current_chat()
+    if not chat["messages"]:
+        with ui.column().classes('w-full h-full items-center justify-center text-center gap-3 py-12'):
+            ui.label('🤖').classes('text-5xl')
+            ui.label('有什么可以帮你？').classes('text-2xl font-semibold text-[#e0def4]')
+            ui.label('可以问我问题、整理资料，或让我协助完成任务。').classes('text-sm text-[#9692aa]')
     for msg in chat["messages"]:
         if msg["role"] == "user":
             with ui.row().classes('w-full justify-end'):
                 ui.chat_message(msg["content"], name='涂涂', sent=True, avatar='https://robohash.org/user.png')
         else:
             with ui.row().classes('w-full justify-start'):
-                with ui.chat_message(name='AI 助理', sent=False, avatar='https://robohash.org/ai.png').classes('w-full max-w-[85%]'):
+                with ui.chat_message(name='AI 助理', sent=False, avatar='https://robohash.org/ai.png').classes('w-full max-w-[92%] lg:max-w-[88%]'):
                     ui.markdown(msg["content"]).classes('p-0 m-0 text-[15px] leading-relaxed compact-markdown w-full')
     
     if chat["id"] in thinking_chats:
@@ -99,12 +104,15 @@ def render_messages():
     scroll_to_bottom()
 
 def scroll_to_bottom():
+    """在浏览器下一帧绘制前滚动到底部，避免切换历史对话时先闪出顶部内容。"""
     try:
         ui.run_javascript('''
-            setTimeout(() => {
+            requestAnimationFrame(() => {
                 const chatBox = document.getElementById("chat-box");
-                if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
-            }, 100);
+                if (chatBox) {
+                    chatBox.scrollTop = chatBox.scrollHeight;
+                }
+            });
         ''')
     except Exception:
         pass
@@ -132,7 +140,7 @@ async def send_message():
     
     with chat_container:
         with ui.row().classes('w-full justify-start'):
-            with ui.chat_message(name='AI 助理', sent=False, avatar='https://robohash.org/ai.png').classes('w-full max-w-[85%]') as ai_container:
+            with ui.chat_message(name='AI 助理', sent=False, avatar='https://robohash.org/ai.png').classes('w-full max-w-[92%] lg:max-w-[88%]') as ai_container:
                 with ui.row().classes('items-center gap-2') as loading_row:
                     ui.spinner(size='sm', color='white')
                     ui.label('正在查阅资料并思考...').classes('text-gray-400')
@@ -195,17 +203,51 @@ ui.add_head_html('''
     html, body {
         margin: 0 !important;
         padding: 0 !important;
+        width: 100% !important;
         height: 100% !important;
-        overflow: hidden !important; /* 只限制最外层，不干涉内部 */
+        overflow: hidden !important;
     }
     body, .q-page {
-        background-color: #1a1a24 !important; 
-        color: #e0def4 !important; 
+        background-color: #1a1a24 !important;
+        color: #e0def4 !important;
+    }
+    .q-page {
+        height: 100dvh !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+    }
+    .nicegui-content {
+        width: 100% !important;
+        height: 100% !important;
+        min-height: 0 !important;
+    }
+    .app-dynamic-height {
+        width: 100% !important;
+        height: 100dvh !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+    }
+    #chat-box {
+        width: 100% !important;
+        max-width: 1120px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+        overflow-anchor: none;
+        scroll-behavior: auto !important;
+    }
+    .chat-input-wrap {
+        width: 100% !important;
+        max-width: 1120px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        background: linear-gradient(to top, #1a1a24 82%, rgba(26,26,36,0)) !important;
     }
     .q-drawer {
         background-color: #13131a !important;
     }
-    .q-message-text { padding: 12px 16px !important; border-radius: 16px !important; box-shadow: none !important; font-size: 14.5px !important; line-height: 1.6 !important; }
+    .q-message-text { max-width: min(100%, 980px) !important; padding: 12px 16px !important; border-radius: 16px !important; box-shadow: none !important; font-size: 14.5px !important; line-height: 1.6 !important; }
     .q-message-text:before { display: none !important; }
     .q-message-sent .q-message-text { background: linear-gradient(135deg, #b478e8 0%, #9d6be0 100%) !important; color: #ffffff !important; }
     .q-message-received .q-message-text { background-color: #2f2f40 !important; color: #ffffff !important; border: 1px solid #4a4a60 !important; }
@@ -227,6 +269,9 @@ ui.add_head_html('''
     ::-webkit-scrollbar-thumb:hover { background: #b478e8; }
     .q-field__control { background-color: #2a2a38 !important; border-radius: 8px !important; }
     .q-field__native, .q-field__prefix, .q-field__suffix, .q-field__input { color: white !important; }
+    .q-field__native { min-height: 42px !important; }
+    .q-btn { transition: transform .15s ease, opacity .15s ease; }
+    .q-btn:active { transform: scale(.97); }
     /* 在 ui.add_head_html 的 <style> 最底部加上这些 */
 @media (max-width: 640px) {
     /* 手机端气泡最大宽度放宽到 95% */
@@ -245,29 +290,33 @@ ui.add_head_html('''
         height: calc(var(--vh, 1vh) * 100) !important;
     }
 }
-}
 </style>
 <script>
-    setInterval(() => {
-        document.querySelectorAll('.compact-markdown pre').forEach(pre => {
-            if (!pre.querySelector('.my-copy-btn')) {
-                const btn = document.createElement('button');
-                btn.className = 'my-copy-btn';
-                btn.innerText = '复制代码';
-                btn.onclick = () => {
-                    const code = pre.querySelector('code');
-                    if (code) {
-                        navigator.clipboard.writeText(code.innerText).then(() => {
-                            btn.innerText = '已复制!';
-                            btn.style.color = '#50fa7b'; 
-                            setTimeout(() => { btn.innerText = '复制代码'; btn.style.color = '#b4befe'; }, 2000);
-                        });
-                    }
-                };
-                pre.appendChild(btn);
-            }
+    const addCopyButtons = (root = document) => {
+        root.querySelectorAll('.compact-markdown pre').forEach(pre => {
+            if (pre.querySelector('.my-copy-btn')) return;
+            const btn = document.createElement('button');
+            btn.className = 'my-copy-btn';
+            btn.type = 'button';
+            btn.innerText = '复制代码';
+            btn.onclick = async () => {
+                const code = pre.querySelector('code');
+                if (!code) return;
+                try {
+                    await navigator.clipboard.writeText(code.innerText);
+                    btn.innerText = '已复制';
+                    btn.style.color = '#50fa7b';
+                    setTimeout(() => { btn.innerText = '复制代码'; btn.style.color = '#b4befe'; }, 1600);
+                } catch (error) {
+                    btn.innerText = '复制失败';
+                }
+            };
+            pre.appendChild(btn);
         });
-    }, 1000); 
+    };
+    addCopyButtons();
+    const copyObserver = new MutationObserver(() => addCopyButtons());
+    copyObserver.observe(document.body, { childList: true, subtree: true });
     // 🆕 核心修复：监听手机键盘弹起，动态调整视口高度
     const setVH = () => {
         let vh = window.innerHeight * 0.01;
@@ -310,15 +359,15 @@ with ui.column().classes('app-dynamic-height w-full flex flex-col p-0 m-0'):
             ui.label('清空对话').classes('hidden sm:block') # 电脑端显示文字
     
     # 聊天区 (手机上限制最大宽度，padding小一点)
-    chat_container = ui.column().classes('w-full max-w-4xl mx-auto flex-1 overflow-y-auto p-2 sm:p-6 min-h-0').props('id=chat-box')
+    chat_container = ui.column().classes('w-full max-w-5xl mx-auto flex-1 overflow-y-auto p-3 sm:p-6 min-h-0').props('id=chat-box')
     with chat_container:
         render_messages()
     
     # 底部输入区
-    with ui.row().classes('w-full max-w-4xl mx-auto px-2 sm:px-4 pt-2 pb-6 sm:pb-8 shrink-0'):
+    with ui.row().classes('chat-input-wrap w-full max-w-5xl mx-auto px-2 sm:px-4 pt-2 pb-3 sm:pb-5 shrink-0'):
         with ui.row().classes('w-full items-center gap-1 sm:gap-2 flex-nowrap bg-[#2a2a38] border border-[#4a4a60] rounded-xl p-1 sm:p-2 sm:pl-4 shadow-lg'):
             input_box = ui.input(placeholder='输入你的问题...') \
-                .classes('flex-1 text-sm sm:text-base') \
+                .classes('flex-1 text-sm sm:text-base min-w-0') \
                 .props('borderless dark') \
                 .on('keydown.enter', send_message)
             # 手机端发送按钮小一点
