@@ -227,6 +227,22 @@ ui.add_head_html('''
     ::-webkit-scrollbar-thumb:hover { background: #b478e8; }
     .q-field__control { background-color: #2a2a38 !important; border-radius: 8px !important; }
     .q-field__native, .q-field__prefix, .q-field__suffix, .q-field__input { color: white !important; }
+    /* 在 ui.add_head_html 的 <style> 最底部加上这些 */
+@media (max-width: 640px) {
+    /* 手机端气泡最大宽度放宽到 95% */
+    .q-message-text { max-width: 95% !important; font-size: 13px !important; padding: 10px 12px !important; }
+    /* 手机端代码块横滑，防止撑破屏幕 */
+    .compact-markdown pre { padding: 10px !important; padding-top: 35px !important; font-size: 12px !important; }
+    /* 隐藏头像和名字，给文字腾出空间 */
+    .q-message-avatar { display: none !important; }
+    .q-message-name { display: none !important; }
+    
+    /* 🆕 手机底栏安全区适配（防止被系统手势条遮挡） */
+    .q-page {
+        padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    }
+}
+}
 </style>
 <script>
     setInterval(() => {
@@ -257,35 +273,38 @@ ui.add_head_html('''
 ui.page_title('涂涂的私人 AI 助理')
 
 # 左侧侧边栏
-with ui.left_drawer(value=True).classes('border-r border-[#2f2f40]') as drawer:
+with ui.left_drawer().classes('bg-[#13131a] border-r border-[#2f2f40] w-64') as drawer:
     with ui.column().classes('w-full p-4'):
         ui.button('➕ 新建对话', on_click=create_new_chat).classes('w-full bg-[#b478e8] text-white mb-2').props('flat')
         history_list()
 
-# 右侧主容器 (使用标准的高度自适应布局)
+
+# 右侧主容器 (手机上内边距小一点)
 with ui.column().classes('w-full h-screen flex flex-col p-0 m-0'):
-    # 顶部栏 (shrink-0 保证不被压缩)
-    with ui.row().classes('w-full items-center justify-between px-6 py-4 border-b border-[#2f2f40] bg-[#1a1a24] shrink-0'):
+    # 顶部标题栏 (手机上字小一点，隐藏清空按钮的文字只留图标)
+    with ui.row().classes('w-full items-center justify-between px-2 sm:px-6 py-2 sm:py-4 border-b border-[#2f2f40] bg-[#1a1a24] shrink-0'):
         with ui.row().classes('items-center'):
             ui.button(icon='menu', on_click=drawer.toggle).props('flat color=white')
-            ui.label('🤖 涂涂的私人 AI 助理').classes('text-xl font-bold')
-        ui.button('🗑️ 清空对话', on_click=clear_current_chat).props('flat color=grey').classes('text-sm')
+            ui.label('🤖 私人 AI 助理').classes('text-base sm:text-xl font-bold')
+        
+        # 手机上只显示图标，隐藏文字
+        with ui.button('🗑️ 清空对话', on_click=clear_current_chat).props('flat color=grey').classes('text-xs sm:text-sm'):
+            ui.icon('delete').classes('sm:hidden') # 手机端只显示图标
+            ui.label('清空对话').classes('hidden sm:block') # 电脑端显示文字
     
-    # 聊天展示区 (flex-1 占据剩余空间，max-w-4xl 让内容居中)
-    chat_container = ui.column().classes('w-full max-w-4xl mx-auto flex-1 overflow-y-auto p-4 sm:p-6 min-h-0').props('id=chat-box')
+    # 聊天区 (手机上限制最大宽度，padding小一点)
+    chat_container = ui.column().classes('w-full max-w-4xl mx-auto flex-1 overflow-y-auto p-2 sm:p-6 min-h-0').props('id=chat-box')
     with chat_container:
         render_messages()
     
-    # 底部输入区 (和聊天区保持同等宽度，完美对齐)
-        # 底部输入区 (和聊天区保持同等宽度，完美对齐)
-    with ui.column().classes('w-full max-w-4xl mx-auto px-4 pt-2 pb-8 shrink-0'):
-        # 💡 用一个带边框和圆角的容器包裹输入框和按钮，形成悬浮卡片感
-        with ui.row().classes('w-full items-center gap-2 flex-nowrap bg-[#2a2a38] border border-[#4a4a60] rounded-xl p-2 pl-4 shadow-lg'):
-            input_box = ui.input(placeholder='输入你想问的问题，按回车发送...') \
-                .classes('flex-1') \
+    # 底部输入区
+    with ui.row().classes('w-full max-w-4xl mx-auto px-2 sm:px-4 pt-2 pb-6 sm:pb-8 shrink-0'):
+        with ui.row().classes('w-full items-center gap-1 sm:gap-2 flex-nowrap bg-[#2a2a38] border border-[#4a4a60] rounded-xl p-1 sm:p-2 sm:pl-4 shadow-lg'):
+            input_box = ui.input(placeholder='输入你的问题...') \
+                .classes('flex-1 text-sm sm:text-base') \
                 .props('borderless dark') \
                 .on('keydown.enter', send_message)
-            send_btn = ui.button('发送', on_click=send_message).classes('bg-[#b478e8] text-white px-6 h-10 rounded-lg shadow-md')
-
+            # 手机端发送按钮小一点
+            send_btn = ui.button('发送', on_click=send_message).classes('bg-[#b478e8] text-white px-3 sm:px-6 h-8 sm:h-10 rounded-lg text-sm sm:text-base')
 
 ui.run(title="私人助理", dark=True, host="0.0.0.0", port=7860)
