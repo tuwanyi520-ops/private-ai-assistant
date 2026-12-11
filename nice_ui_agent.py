@@ -241,6 +241,9 @@ ui.add_head_html('''
     .q-page {
         padding-bottom: env(safe-area-inset-bottom, 0px) !important;
     }
+     .app-dynamic-height {
+        height: calc(var(--vh, 1vh) * 100) !important;
+    }
 }
 }
 </style>
@@ -265,6 +268,20 @@ ui.add_head_html('''
             }
         });
     }, 1000); 
+    // 🆕 核心修复：监听手机键盘弹起，动态调整视口高度
+    const setVH = () => {
+        let vh = window.innerHeight * 0.01;
+        if (window.visualViewport) {
+            vh = window.visualViewport.height * 0.01;
+        }
+        document.documentElement.style.setProperty('--vh', `${vh}px`);
+    };
+    window.addEventListener('resize', setVH);
+    window.addEventListener('orientationchange', setVH);
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', setVH);
+    }
+    setVH();
 </script>
 ''')
 
@@ -280,7 +297,7 @@ with ui.left_drawer().classes('bg-[#13131a] border-r border-[#2f2f40] w-64') as 
 
 
 # 右侧主容器 (手机上内边距小一点)
-with ui.column().classes('w-full h-screen flex flex-col p-0 m-0'):
+with ui.column().classes('app-dynamic-height w-full flex flex-col p-0 m-0'):
     # 顶部标题栏 (手机上字小一点，隐藏清空按钮的文字只留图标)
     with ui.row().classes('w-full items-center justify-between px-2 sm:px-6 py-2 sm:py-4 border-b border-[#2f2f40] bg-[#1a1a24] shrink-0'):
         with ui.row().classes('items-center'):
