@@ -1,0 +1,290 @@
+import asyncio
+import json
+import os
+from nicegui import ui
+from agent_setup import agent
+
+# ================= 1. 数据与状态层 =================
+HISTORY_FILE = "chat_history.json"
+
+def load_chats():
+    if os.path.exists(HISTORY_FILE):
+        try:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except:
+            pass
+    return [{"id": 1, "title": "新的对话", "messages": []}]
+
+all_chats = load_chats()
+current_chat_id = all_chats[0]["id"] if all_chats else 1
+thinking_chats = set()
+
+def save_chats():
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(all_chats, f, ensure_ascii=False, indent=2)
+
+def get_current_chat():
+    for chat in all_chats:
+        if chat["id"] == current_chat_id:
+            return chat
+    return all_chats[0]
+
+# ================= 2. 左侧历史记录逻辑 =================
+@ui.refreshable
+def history_list():
+    ui.label("历史记录").classes('text-sm text-[#9d8ebd] mt-4 mb-2 px-2')
+    for chat in reversed(all_chats):
+        bg_color = 'bg-[#2f2f40]' if chat["id"] == current_chat_id else 'bg-transparent'
+        with ui.row().classes(f'w-full rounded p-1 px-2 transition-all items-center justify-between {bg_color}'):
+            ui.label(chat["title"]).classes('text-sm text-gray-200 truncate flex-1 cursor-pointer hover:text-white').on('click', lambda c=chat: switch_chat(c["id"]))
+            ui.button(icon='delete') \
+                .props('flat dense color=grey size=sm') \
+                .classes('cursor-pointer hover:text-red-400') \
+                .on('click.stop', lambda c=chat: delete_chat(c["id"]))
+
+def switch_chat(chat_id):
+    global current_chat_id
+    current_chat_id = chat_id
+    history_list.refresh()
+    render_messages.refresh()
+
+def create_new_chat():
+    global current_chat_id
+    new_id = max([c["id"] for c in all_chats]) + 1 if all_chats else 1
+    all_chats.append({"id": new_id, "title": "新的对话", "messages": []})
+    current_chat_id = new_id
+    save_chats()
+    history_list.refresh()
+    render_messages.refresh()
+
+def delete_chat(chat_id):
+    global current_chat_id, all_chats
+    all_chats = [c for c in all_chats if c["id"] != chat_id]
+    if not all_chats:
+        all_chats = [{"id": 1, "title": "新的对话", "messages": []}]
+    if current_chat_id == chat_id:
+        current_chat_id = all_chats[-1]["id"]
+    save_chats()
+    history_list.refresh()
+    render_messages.refresh()
+
+def clear_current_chat():
+    chat = get_current_chat()
+    chat["messages"] = []
+    chat["title"] = "新的对话"
+    save_chats()
+    history_list.refresh()
+    render_messages.refresh()
+
+# ================= 3. 聊天区渲染逻辑 =================
+@ui.refreshable
+def render_messages():
+    chat = get_current_chat()
+    for msg in chat["messages"]:
+        if msg["role"] == "user":
+            with ui.row().classes('w-full justify-end'):
+                ui.chat_message(msg["content"], name='涂涂', sent=True, avatar='https://robohash.org/user.png')
+        else:
+            with ui.row().classes('w-full justify-start'):
+                with ui.chat_message(name='AI 助理', sent=False, avatar='https://robohash.org/ai.png').classes('w-full max-w-[85%]'):
+                    ui.markdown(msg["content"]).classes('p-0 m-0 text-[15px] leading-relaxed compact-markdown w-full')
+    
+    if chat["id"] in thinking_chats:
+        with ui.row().classes('w-full justify-start'):
+            with ui.chat_message(name='AI 助理', sent=False, avatar='https://robohash.org/ai.png'):
+                with ui.row().classes('items-center gap-2'):
+                    ui.spinner(size='sm', color='white')
+                    ui.label('正在查阅资料并思考...').classes('text-gray-400')
+    scroll_to_bottom()
+
+def scroll_to_bottom():
+    try:
+        ui.run_javascript('''
+            setTimeout(() => {
+                const chatBox = document.getElementById("chat-box");
+                if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
+            }, 100);
+        ''')
+    except Exception:
+        pass
+
+# ================= 4. 发送消息逻辑（终极缝合版） =================
+async def send_message():
+    user_text = input_box.value
+    if not user_text.strip():
+        return
+    
+    input_box.value = ""
+    input_box.disable()
+    send_btn.disable()
+    
+    target_chat_id = current_chat_id
+    target_chat = get_current_chat()
+    
+    if len(target_chat["messages"]) == 0:
+        target_chat["title"] = user_text[:10] + ("..." if len(user_text) > 10 else "")
+        history_list.refresh()
+    
+    target_chat["messages"].append({"role": "user", "content": user_text})
+    save_chats()
+    render_messages.refresh()
+    
+    with chat_container:
+        with ui.row().classes('w-full justify-start'):
+            with ui.chat_message(name='AI 助理', sent=False, avatar='https://robohash.org/ai.png').classes('w-full max-w-[85%]') as ai_container:
+                with ui.row().classes('items-center gap-2') as loading_row:
+                    ui.spinner(size='sm', color='white')
+                    ui.label('正在查阅资料并思考...').classes('text-gray-400')
+    
+    scroll_to_bottom()
+    full_response = ""
+    
+    try:
+        langchain_messages = [(m["role"], m["content"]) for m in target_chat["messages"]]
+        
+        async for event in agent.astream_events({"messages": langchain_messages}, version="v2"):
+            if current_chat_id != target_chat_id:
+                break
+                
+            if event["event"] == "on_chat_model_stream":
+                chunk = event["data"]["chunk"]
+                
+                if hasattr(chunk, "tool_calls") and chunk.tool_calls:
+                    continue
+                if hasattr(chunk, "additional_kwargs") and "tool_calls" in chunk.additional_kwargs:
+                    continue
+                
+                content = chunk.content
+                if content and isinstance(content, str):
+                    if full_response == "":
+                        ai_container.clear() 
+                        with ai_container:
+                            markdown_ui = ui.markdown().classes('p-0 m-0 text-[15px] leading-relaxed compact-markdown w-full')
+                    
+                    full_response += content
+                    markdown_ui.content = full_response
+                    scroll_to_bottom()
+        
+        if full_response:
+            target_chat["messages"].append({"role": "assistant", "content": full_response})
+            save_chats()
+        
+    except Exception as e:
+        if current_chat_id == target_chat_id:
+            if full_response == "":
+                ai_container.clear()
+                with ai_container:
+                    ui.label(f"出错了: {str(e)}").classes('text-red-500')
+            else:
+                target_chat["messages"].append({"role": "assistant", "content": full_response + f"\n[中断: {str(e)}]"})
+            save_chats()
+        
+    finally:
+        input_box.enable()
+        send_btn.enable()
+        input_box.run_method('focus')
+        
+        if current_chat_id != target_chat_id:
+            history_list.refresh()
+
+# ================= 5. 全局 CSS 与 JS =================
+ui.add_head_html('''
+<style>
+        /* 🆕 温和的全局样式，不再暴力摧毁布局 */
+    html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        height: 100% !important;
+        overflow: hidden !important; /* 只限制最外层，不干涉内部 */
+    }
+    body, .q-page {
+        background-color: #1a1a24 !important; 
+        color: #e0def4 !important; 
+    }
+    .q-drawer {
+        background-color: #13131a !important;
+    }
+    .q-message-text { padding: 12px 16px !important; border-radius: 16px !important; box-shadow: none !important; font-size: 14.5px !important; line-height: 1.6 !important; }
+    .q-message-text:before { display: none !important; }
+    .q-message-sent .q-message-text { background: linear-gradient(135deg, #b478e8 0%, #9d6be0 100%) !important; color: #ffffff !important; }
+    .q-message-received .q-message-text { background-color: #2f2f40 !important; color: #ffffff !important; border: 1px solid #4a4a60 !important; }
+    .q-message-received .compact-markdown, .q-message-received .compact-markdown p, .q-message-received .compact-markdown li, .q-message-received .compact-markdown span, .q-message-received .compact-markdown strong { color: #f8f8f2 !important; }
+    .q-message-name { margin-bottom: 8px !important; font-size: 12px !important; color: #d0bdf4 !important; }
+    .q-message-avatar { align-self: flex-start !important; margin-top: 28px !important; }
+    .compact-markdown p { margin-top: 0px !important; margin-bottom: 12px !important; }
+    .compact-markdown p:last-child { margin-bottom: 0px !important; }
+    .compact-markdown h1, .compact-markdown h2, .compact-markdown h3 { font-size: 16px !important; font-weight: 600 !important; margin-top: 20px !important; margin-bottom: 10px !important; color: #e0def4 !important; border-bottom: 1px solid #6b5b8a !important; padding-bottom: 4px !important; }
+    .compact-markdown ul, .compact-markdown ol { margin-top: 4px !important; margin-bottom: 12px !important; padding-left: 20px !important; }
+    .compact-markdown li { margin-bottom: 6px !important; }
+    .compact-markdown pre { margin-top: 12px !important; margin-bottom: 12px !important; padding: 16px !important; padding-top: 40px !important; border-radius: 12px !important; background-color: #16161e !important; border: 1px solid #332d45 !important; overflow-x: auto; position: relative; }
+    .compact-markdown code { font-family: Consolas, monospace !important; font-size: 13px !important; color: #cba6f7 !important; }
+    .my-copy-btn { position: absolute; top: 10px; right: 10px; padding: 4px 12px; font-size: 12px; color: #b4befe; background-color: #2a2a38; border: 1px solid #4b3f63; border-radius: 6px; cursor: pointer; transition: all 0.2s; }
+    .my-copy-btn:hover { background-color: #b478e8; color: #ffffff; border-color: #b478e8; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #1a1a24; }
+    ::-webkit-scrollbar-thumb { background: #4a4a60; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #b478e8; }
+    .q-field__control { background-color: #2a2a38 !important; border-radius: 8px !important; }
+    .q-field__native, .q-field__prefix, .q-field__suffix, .q-field__input { color: white !important; }
+</style>
+<script>
+    setInterval(() => {
+        document.querySelectorAll('.compact-markdown pre').forEach(pre => {
+            if (!pre.querySelector('.my-copy-btn')) {
+                const btn = document.createElement('button');
+                btn.className = 'my-copy-btn';
+                btn.innerText = '复制代码';
+                btn.onclick = () => {
+                    const code = pre.querySelector('code');
+                    if (code) {
+                        navigator.clipboard.writeText(code.innerText).then(() => {
+                            btn.innerText = '已复制!';
+                            btn.style.color = '#50fa7b'; 
+                            setTimeout(() => { btn.innerText = '复制代码'; btn.style.color = '#b4befe'; }, 2000);
+                        });
+                    }
+                };
+                pre.appendChild(btn);
+            }
+        });
+    }, 1000); 
+</script>
+''')
+
+# ================= 6. 页面布局 =================
+
+ui.page_title('涂涂的私人 AI 助理')
+
+# 左侧侧边栏
+with ui.left_drawer(value=True).classes('border-r border-[#2f2f40]') as drawer:
+    with ui.column().classes('w-full p-4'):
+        ui.button('➕ 新建对话', on_click=create_new_chat).classes('w-full bg-[#b478e8] text-white mb-2').props('flat')
+        history_list()
+
+# 右侧主容器 (使用标准的高度自适应布局)
+with ui.column().classes('w-full h-screen flex flex-col p-0 m-0'):
+    # 顶部栏 (shrink-0 保证不被压缩)
+    with ui.row().classes('w-full items-center justify-between px-6 py-4 border-b border-[#2f2f40] bg-[#1a1a24] shrink-0'):
+        with ui.row().classes('items-center'):
+            ui.button(icon='menu', on_click=drawer.toggle).props('flat color=white')
+            ui.label('🤖 涂涂的私人 AI 助理').classes('text-xl font-bold')
+        ui.button('🗑️ 清空对话', on_click=clear_current_chat).props('flat color=grey').classes('text-sm')
+    
+    # 聊天展示区 (flex-1 占据剩余空间，max-w-4xl 让内容居中)
+    chat_container = ui.column().classes('w-full max-w-4xl mx-auto flex-1 overflow-y-auto p-4 sm:p-6 min-h-0').props('id=chat-box')
+    with chat_container:
+        render_messages()
+    
+    # 底部输入区 (和聊天区保持同等宽度，完美对齐)
+        # 底部输入区 (和聊天区保持同等宽度，完美对齐)
+    with ui.column().classes('w-full max-w-4xl mx-auto px-4 pt-2 pb-8 shrink-0'):
+        # 💡 用一个带边框和圆角的容器包裹输入框和按钮，形成悬浮卡片感
+        with ui.row().classes('w-full items-center gap-2 flex-nowrap bg-[#2a2a38] border border-[#4a4a60] rounded-xl p-2 pl-4 shadow-lg'):
+            input_box = ui.input(placeholder='输入你想问的问题，按回车发送...') \
+                .classes('flex-1') \
+                .props('borderless dark') \
+                .on('keydown.enter', send_message)
+            send_btn = ui.button('发送', on_click=send_message).classes('bg-[#b478e8] text-white px-6 h-10 rounded-lg shadow-md')
+
+ui.run(title="私人助理", dark=True, port=8080)
