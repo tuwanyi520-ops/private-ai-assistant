@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>涂涂的甜心 AI 助理</title>
+    <!-- 浏览器标签页图标（魔法棒，纯矢量不依赖字体） -->
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <!-- Tailwind CSS (用于极速排版) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Marked (用于解析大模型返回的 Markdown) -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <style>
+        /* ===== 全局：白色简约风 ===== */
+        html,
+        body {
+            font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
+            background-color: #ffffff;
+        }
+
+        /* ===== 打字中动画（低调灰点） ===== */
+        .typing-dots {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .typing-dots span {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #c4c4cc;
+            animation: bounceDot 1.2s ease-in-out infinite;
+        }
+
+        .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+        @keyframes bounceDot {
+            0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+            30% { transform: translateY(-6px); opacity: 1; }
+        }
+
+        /* 新消息气泡入场（很轻） */
+        .msg-enter {
+            animation: popIn 0.25s ease-out;
+        }
+
+        @keyframes popIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ===== 自定义滚动条（浅色） ===== */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #dcdce2;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #b9b9c2;
+        }
+
+        /* ===== Markdown 内部样式（浅色主题） ===== */
+        .markdown-body p {
+            margin-bottom: 0.75rem;
+            line-height: 1.7;
+        }
+
+        .markdown-body p:last-child {
+            margin-bottom: 0;
+        }
+
+        .markdown-body pre {
+            background: #f6f6f8;
+            border: 1px solid #ececf0;
+            padding: 1rem;
+            border-radius: 0.75rem;
+            overflow-x: auto;
+            margin: 0.5rem 0;
+        }
+
+        .markdown-body code {
+            font-family: "Cascadia Code", Consolas, monospace;
+            color: #1f1f24;
+        }
+
+        .markdown-body code:not(pre code) {
+            background: #f0f0f4;
+            padding: 0.15rem 0.4rem;
+            border-radius: 0.375rem;
+            color: #474752;
+        }
+
+        .markdown-body ul,
+        .markdown-body ol {
+            list-style-type: disc;
+            padding-left: 1.5rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .markdown-body ol { list-style-type: decimal; }
+
+        .markdown-body li { margin-bottom: 0.3rem; line-height: 1.7; }
+
+        .markdown-body blockquote {
+            border-left: 3px solid #dcdce2;
+            padding-left: 0.9rem;
+            color: #6b6b76;
+            margin: 0.5rem 0;
+        }
+
+        .markdown-body table {
+            border-collapse: collapse;
+            margin: 0.5rem 0;
+        }
+
+        .markdown-body th,
+        .markdown-body td {
+            border: 1px solid #e6e6ea;
+            padding: 0.4rem 0.7rem;
+        }
+
+        .markdown-body th {
+            background: #f6f6f8;
+            color: #1f1f24;
+        }
+
+        .markdown-body a { color: #2563eb; text-decoration: underline; }
+
+        .markdown-body h1, .markdown-body h2, .markdown-body h3 {
+            color: #1f1f24;
+            font-weight: 600;
+            margin: 0.6rem 0 0.4rem;
+        }
+
+        .markdown-body strong { color: #1f1f24; }
+
+        /* ===== 移动端适配 ===== */
+        @media (max-width: 1023px) {
+            /* 关闭移动端点击高亮，触感更顺滑 */
+            body {
+                -webkit-tap-highlight-color: transparent;
+            }
+
+            /* 侧栏浮层化后加轻投影，与主区自然衔接 */
+            aside {
+                box-shadow: 8px 0 32px rgba(0, 0, 0, 0.08);
+            }
+        }
+    </style>
+</head>
+
+<body class="text-[#1f1f24] h-[100dvh] overflow-hidden flex bg-white">
+
+    <div id="app" class="flex w-full h-full relative">
+        <!-- 左侧侧边栏 -->
+        <!-- 移动端侧栏遮罩，点击可关闭 -->
+        <div v-if="isSidebarOpen" @click="isSidebarOpen = false"
+            class="fixed inset-0 bg-black/30 z-40 lg:hidden"></div>
+        <aside
+            class="fixed lg:static inset-y-0 left-0 z-50 w-72 lg:w-64 bg-white flex flex-col h-full flex-shrink-0 border-r border-[#e9e9ee] transition-transform duration-300"
+            :class="isSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:hidden'">
+            <div class="p-4">
+                <div class="flex items-center gap-2 mb-3 px-1">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center bg-[#1f1f24] text-white text-sm font-bold">涂</div>
+                    <span class="font-semibold text-sm text-[#1f1f24]">我的会话</span>
+                </div>
+                <button @click="createNewChat"
+                    class="w-full bg-[#1f1f24] hover:bg-black text-white py-2 rounded-xl font-medium transition-colors duration-200">
+                    + 新建对话
+                </button>
+            </div>
+            <div class="flex-1 overflow-y-auto px-2 pb-4">
+                <div v-for="session in sessions" :key="session.id" @click="switchChat(session.id)"
+                    class="p-3 mb-1 rounded-xl cursor-pointer flex justify-between items-center group transition-colors duration-200 text-sm"
+                    :class="currentSessionId === session.id
+                        ? 'bg-[#f2f2f4] text-[#1f1f24]'
+                        : 'hover:bg-[#f7f7f8] text-[#474752]'">
+                    <div class="truncate">
+                        {{ session.title || '新的对话' }}
+                    </div>
+                    <button @click.stop="deleteChat(session.id)"
+                        class="w-6 h-6 rounded flex-shrink-0 flex items-center justify-center text-[#8a8a94] hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100 transition text-xs font-bold leading-none">
+                        ✕
+                    </button>
+                </div>
+            </div>
+            <!-- 侧栏底部小签名 -->
+            <div class="p-3 text-[11px] text-center text-gray-400 border-t border-[#e9e9ee]">
+                made with 💜
+            </div>
+        </aside>
+
+        <!-- 右侧主聊天区 -->
+        <main class="flex-1 flex flex-col h-full relative bg-[#fafafa]">
+            <!-- 顶部导航 -->
+            <header class="p-3 sm:p-4 border-b border-[#e9e9ee] flex items-center bg-white">
+                <button @click="isSidebarOpen = !isSidebarOpen"
+                    class="mr-2 sm:mr-4 w-9 h-9 rounded-lg flex flex-shrink-0 items-center justify-center text-gray-500 hover:text-[#1f1f24] hover:bg-[#f2f2f4] transition">
+                    ☰
+                </button>
+                <h1 class="text-base sm:text-lg font-semibold text-[#1f1f24] truncate">涂涂的私人 AI 助理</h1>
+                <div v-if="isLoading" class="ml-4 typing-dots">
+                    <span></span><span></span><span></span>
+                </div>
+            </header>
+
+            <!-- 消息列表 -->
+            <div class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 sm:space-y-5 overscroll-contain" ref="chatBox">
+                <!-- 空状态：简洁的欢迎页 -->
+                <div v-if="currentMessages.length === 0" class="flex flex-col items-center mt-6 sm:mt-14 text-center select-none">
+                    <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center text-3xl sm:text-4xl mb-4 sm:mb-5 bg-[#f2f2f4]">
+                        🤖
+                    </div>
+                    <h2 class="text-xl sm:text-2xl font-semibold text-[#1f1f24] mb-2">有什么可以帮你？</h2>
+                    <p class="text-gray-400 text-sm mb-6 sm:mb-8">可以问我问题、整理资料，或让我协助完成任务。</p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 max-w-2xl w-full px-1 sm:px-4">
+                        <button v-for="tip in suggestions" :key="tip" @click="quickAsk(tip)"
+                            class="bg-white border border-[#e9e9ee] rounded-xl sm:rounded-2xl p-3 sm:p-4 text-left text-sm text-[#474752] hover:border-[#1f1f24] hover:text-[#1f1f24] transition-all duration-200 cursor-pointer">
+                            {{ tip }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 消息气泡 -->
+                <div v-for="(msg, index) in currentMessages" :key="index" class="flex w-full items-end gap-2 msg-enter"
+                    :class="msg.role === 'user' ? 'justify-end' : 'justify-start'">
+
+                    <!-- AI 头像 -->
+                    <div v-if="msg.role !== 'user'"
+                        class="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-sm bg-[#f2f2f4]">
+                        🤖
+                    </div>
+
+                    <!-- 用户气泡 -->
+                    <div v-if="msg.role === 'user'"
+                        class="max-w-[88%] sm:max-w-[85%] md:max-w-[70%] bg-[#1f1f24] text-white rounded-2xl rounded-br-md px-4 py-2.5 sm:px-5 sm:py-3 whitespace-pre-wrap">
+                        {{ msg.content }}
+                    </div>
+
+                    <!-- AI 气泡 (支持 Markdown 渲染) -->
+                    <div v-else
+                        class="max-w-[88%] sm:max-w-[85%] md:max-w-[70%] bg-white border border-[#e9e9ee] text-[#1f1f24] rounded-2xl rounded-bl-md px-4 py-2.5 sm:px-5 sm:py-3">
+                        <!-- 正在等待第一个字时显示打字动画 -->
+                        <div v-if="!msg.content" class="typing-dots py-1">
+                            <span></span><span></span><span></span>
+                        </div>
+                        <!-- 使用 v-html 渲染 Markdown 解析后的 HTML -->
+                        <div v-else class="markdown-body" v-html="renderMarkdown(msg.content)"></div>
+                    </div>
+
+                    <!-- 用户头像 -->
+                    <div v-if="msg.role === 'user'"
+                        class="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-sm bg-[#f2f2f4]">
+                        🧸
+                    </div>
+                </div>
+            </div>
+
+            <!-- 底部输入区 -->
+            <div class="p-2 sm:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-6">
+                <div
+                    class="max-w-4xl mx-auto relative flex items-center bg-white border border-[#e9e9ee] rounded-2xl p-1.5 sm:p-2 sm:px-4 shadow-sm focus-within:border-[#1f1f24] transition-colors duration-300">
+                    <textarea v-model="inputText" @keydown.enter.prevent="sendMessage" placeholder="输入你的问题… 回车即可发送"
+                        rows="1"
+                        class="flex-1 bg-transparent border-none outline-none text-base text-[#1f1f24] resize-none h-[40px] leading-[40px] max-h-[120px] overflow-y-auto placeholder:text-gray-400"
+                        :disabled="isLoading"></textarea>
+                    <button @click="sendMessage" :disabled="isLoading"
+                        class="ml-2 sm:ml-4 bg-[#1f1f24] hover:bg-black text-white px-4 sm:px-6 h-9 sm:h-10 rounded-xl font-medium transition-colors duration-200 disabled:opacity-40 disabled:cursor-not-allowed">
+                        {{ isLoading ? '思考中…' : '发送' }}
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, watch, nextTick, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                // --- 状态管理 ---
+                const sessions = ref([]);
+                const currentSessionId = ref(null);
+                const inputText = ref('');
+                const isLoading = ref(false);
+                const isSidebarOpen = ref(true);
+                const chatBox = ref(null);
+
+                // --- 欢迎页引导话题 ---
+                const suggestions = ref([
+                    '🏢 帮我查查广州简效智能公司的资料',
+                    '📝 用 Markdown 写一份周报模板',
+                    '🎈 给我讲个甜甜的小故事',
+                    '🔍 今天有什么有趣的新闻？'
+                ]);
+
+                // --- 数据持久化 (LocalStorage) ---
+                const loadData = () => {
+                    const saved = localStorage.getItem('vue_chat_sessions');
+                    if (saved) {
+                        sessions.value = JSON.parse(saved);
+                        if (sessions.value.length > 0) {
+                            currentSessionId.value = sessions.value[sessions.value.length - 1].id;
+                        }
+                    } else {
+                        createNewChat();
+                    }
+                };
+
+                const saveData = () => {
+                    localStorage.setItem('vue_chat_sessions', JSON.stringify(sessions.value));
+                };
+
+                // --- 计算属性：当前会话的消息 ---
+                const currentMessages = computed(() => {
+                    const session = sessions.value.find(s => s.id === currentSessionId.value);
+                    return session ? session.messages : [];
+                });
+
+                // --- 方法：滚动到底部 ---
+                const scrollToBottom = () => {
+                    nextTick(() => {
+                        if (chatBox.value) {
+                            chatBox.value.scrollTop = chatBox.value.scrollHeight;
+                        }
+                    });
+                };
+
+                // --- 方法：会话管理 ---
+                const createNewChat = () => {
+                    const newSession = { id: Date.now(), title: '新的对话', messages: [] };
+                    sessions.value.push(newSession);
+                    currentSessionId.value = newSession.id;
+                    saveData();
+                };
+
+                const switchChat = (id) => {
+                    currentSessionId.value = id;
+                    // 手机上选完会话后自动收起侧栏
+                    if (window.innerWidth < 1024) isSidebarOpen.value = false;
+                    scrollToBottom();
+                };
+
+                const deleteChat = (id) => {
+                    sessions.value = sessions.value.filter(s => s.id !== id);
+                    if (currentSessionId.value === id) {
+                        currentSessionId.value = sessions.value.length > 0 ? sessions.value[0].id : null;
+                    }
+                    if (sessions.value.length === 0) createNewChat();
+                    saveData();
+                };
+
+                // --- 方法：点击引导话题快捷提问 ---
+                const quickAsk = (tip) => {
+                    // 去掉话题里的 emoji 前缀再发送
+                    inputText.value = tip.replace(/^.*?\s/, '').trim();
+                    sendMessage();
+                };
+
+                // --- 方法：发送消息与接收流 ---
+                const sendMessage = async () => {
+                    const text = inputText.value.trim();
+                    if (!text || isLoading.value || !currentSessionId.value) return;
+
+                    const session = sessions.value.find(s => s.id === currentSessionId.value);
+                    if (!session) return;
+
+                    // 1. 更新 UI 和标题
+                    session.messages.push({ role: 'user', content: text });
+                    if (session.title === '新的对话') {
+                        session.title = text.substring(0, 10) + (text.length > 10 ? '…' : '');
+                    }
+                    inputText.value = '';
+                    isLoading.value = true;
+                    scrollToBottom();
+
+                    // 2. 占位 AI 消息
+                    session.messages.push({ role: 'ai', content: '' });
+                    const aiMsgIndex = session.messages.length - 1;
+
+                    try {
+                        // 发送请求给 FastAPI
+                        const response = await fetch('/api/chat', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            // 把历史消息传过去 (不含刚占位的空 AI 消息)
+                            body: JSON.stringify({ messages: session.messages.slice(0, -1) })
+                        });
+
+                        if (!response.ok) throw new Error('网络请求失败');
+
+                        const reader = response.body.getReader();
+                        const decoder = new TextDecoder('utf-8');
+                        let buffer = "";
+
+                        while (true) {
+                            const { done, value } = await reader.read();
+                            if (done) break;
+
+                            buffer += decoder.decode(value, { stream: true });
+                            const lines = buffer.split('\n\n');
+                            buffer = lines.pop() || "";
+
+                            for (const line of lines) {
+                                if (line.startsWith('data: ')) {
+                                    const dataStr = line.replace('data: ', '').trim();
+                                    if (dataStr === '[DONE]') {
+                                        isLoading.value = false;
+                                        saveData();
+                                        return;
+                                    }
+                                    try {
+                                        const data = JSON.parse(dataStr);
+                                        if (data.content) {
+                                            // 直接修改响应式数据，Vue 会自动触发更新
+                                            session.messages[aiMsgIndex].content += data.content;
+                                            scrollToBottom();
+                                        }
+                                    } catch (e) { console.error('解析错误', e); }
+                                }
+                            }
+                        }
+                    } catch (error) {
+                        session.messages[aiMsgIndex].content = '出错了：' + error.message;
+                        isLoading.value = false;
+                        saveData();
+                    }
+                };
+
+                // --- 工具：Markdown 渲染 ---
+                const renderMarkdown = (text) => {
+                    if (!text) return '';
+                    // 使用 Marked 库解析，并开启换行支持
+                    return marked.parse(text, { breaks: true });
+                };
+
+                // --- 生命周期 ---
+                onMounted(() => {
+                    loadData();
+                    // 手机窄屏默认收起侧栏，桌面端默认展开
+                    isSidebarOpen.value = window.innerWidth >= 1024;
+                    scrollToBottom();
+                });
+
+                // 深度监听数据变化，自动保存到 LocalStorage
+                watch(sessions, saveData, { deep: true });
+
+                return {
+                    sessions,
+                    currentSessionId,
+                    currentMessages,
+                    inputText,
+                    isLoading,
+                    isSidebarOpen,
+                    chatBox,
+                    suggestions,
+                    createNewChat,
+                    switchChat,
+                    deleteChat,
+                    quickAsk,
+                    sendMessage,
+                    renderMarkdown
+                };
+            }
+        }).mount('#app');
+    </script>
+
+</body>
+
+</html>

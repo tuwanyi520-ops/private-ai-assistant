@@ -4,10 +4,10 @@
 
 ## ✨ 核心功能
 
-- 📄 本地 PDF 知识库检索 (RAG)：精准解析文档，支持带页码溯源的回答。
-- 🌐 智能工具路由：基于大模型判断，自主决定使用本地知识库检索还是联网搜索。
-- 💬 多会话持久化：类似 ChatGPT 的侧边栏，支持新建、切换、删除会话，聊天记录本地 JSON 持久化。
-- 🎨 现代流式 UI：深色粉紫主题，支持打字机效果流式输出，代码块一键复制。
+- 📄 本地 PDF RAG：Chroma 向量库 + MultiQuery 查询改写 + Flashrank 重排。
+- 🌐 智能工具路由：基于大模型判断，自主决定使用本地知识库检索还是联网搜索，本地 PDF 检索 / Tavily 联网搜索。
+- 💬 多会话持久化：类似 ChatGPT 的侧边栏，支持新建、切换、删除会话，聊天记录本地 JSON 持久化，。
+- 🎨 现代流式 UI：纯白简约主题，支持打字机效果流式输出，代码块一键复制。
 - 🛡️ 异步防冲突：底层引入状态锁，防止流式输出时多会话切换导致的 UI 串台与重复渲染。
 
 ## 🛠️ 技术栈
@@ -15,7 +15,8 @@
 - **大模型编排**：LangChain / LangGraph
 - **LLM & 向量模型**：DeepSeek (Chat) + 智谱 (Embedding)
 - **向量数据库**：ChromaDB
-- **前端 UI**：NiceGUI (基于 Python 的全栈 UI 框架)
+- **前端 UI**：Vue 3 CDN、Marked.js、Tailwind CSS
+- **后端**FastAPI、Uvicorn
 - **联网搜索**：Tavily Search API
 
 ---
@@ -72,9 +73,10 @@ python build_db.py
 直接双击根目录下的 `start.bat` 文件。
 
 **方式二：命令行启动**
-python nice_ui_agent.py
+1、启动后端：uvicorn server:app --reload --port 8000
+2、启动前端：进入HTML文件右键 “在浏览器中打开”
 
-启动成功后，浏览器会自动弹出，或者你可以手动访问 `http://localhost:8080` 开始对话！
+启动成功后，浏览器会自动弹出，或者你可以手动访问 `http://localhost:8001` 开始对话！
 
 ---
 

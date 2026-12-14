@@ -1,23 +1,31 @@
 import os
+import logging
 from dotenv import load_dotenv
+
+# 💡 开启日志打印：这样你就能在终端看到大模型改写了什么搜索词
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("langchain.retrievers.multi_query").setLevel(logging.INFO)
+
+from langchain.agents import create_agent
 from langchain_deepseek import ChatDeepSeek
 from langchain_openai import OpenAIEmbeddings
 from langchain_chroma import Chroma
 from langchain_core.tools import create_retriever_tool
 from langchain_tavily import TavilySearch
 
-# 💡 引入 LangGraph 的核心模块
-from langchain.agents import create_agent
+# 💡 使用新版迁移后的包路径
+from langchain_classic.retrievers import MultiQueryRetriever,ContextualCompressionRetriever
+# 🆕 引入本地重排器
+from langchain_community.document_compressors import FlashrankRerank
+from langchain_core.prompts import PromptTemplate
 
 load_dotenv()
 
-# 1. 初始化模型
 chat_model = ChatDeepSeek(
     model="deepseek-chat", 
     api_key=os.getenv("DEEPSEEK_API_KEY")
 )
 
-# 2. 初始化向量模型
 embeddings = OpenAIEmbeddings(
     api_key=os.getenv("ZHIPU_API_KEY"), 
     base_url="https://open.bigmodel.cn/api/paas/v4/",
@@ -26,32 +34,50 @@ embeddings = OpenAIEmbeddings(
     chunk_size=10 
 )
 
-# 3. 连接本地 PDF 数据库
 vectorstore = Chroma(persist_directory="./chroma_db", embedding_function=embeddings)
-retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
-retriever_tool = create_retriever_tool(
-    retriever, 
-    name="search_local_pdf",
-    description="当你需要回答关于 ADA 水族造景、W300、水草、鱼缸尺寸等专业文档内容时，必须使用此工具检索本地 PDF。"
+base_retriever = vectorstore.as_retriever(search_kwargs={"k": 5})
+
+# 自定义 Prompt 模板（原版的英文 Prompt 有时会让 DeepSeek 输出格式错乱）
+QUERY_PROMPT = PromptTemplate(
+    input_variables=["question"],
+    template="""你是一个 AI 语言助手。你的任务是根据用户的初始问题，生成 3 个不同版本的搜索查询，以便在向量数据库中检索相关文档。
+请提取核心关键词（如产品型号、专有名词等），每行生成一个查询，不要带任何序号或前缀。
+用户初始问题：{question}
+生成查询："""
 )
 
-# 4. 联网搜索工具
+multi_query_retriever = MultiQueryRetriever.from_llm(
+    retriever=base_retriever,
+    llm=chat_model,
+    prompt=QUERY_PROMPT
+)
+
+# 💡 核心魔法 2：Rerank 重排序
+# top_n=2 表示经过重排后，只把最最最相关的 2 个片段交给大模型
+compressor = FlashrankRerank(top_n=3)
+
+# 用 ContextualCompressionRetriever 把“多路查询”和“重排”缝合起来
+compression_retriever = ContextualCompressionRetriever(
+    base_compressor=compressor, 
+    base_retriever=multi_query_retriever
+)
+
+# 💡 注意：这里把原来的 multi_query_retriever 换成 compression_retriever
+retriever_tool = create_retriever_tool(
+    compression_retriever,  
+    name="search_local_pdf",
+    description="当你需要回答关于广州简效智能科技有限公司的公司简介、业务范围、产品服务、团队与资质等公司文档内容时，必须使用此工具检索本地 PDF。"
+)
 web_search_tool = TavilySearch(max_results=3)
 
-# 5. 组装工具列表
-tools = [retriever_tool, web_search_tool]
-
-# 6. System Prompt
-system_prompt = (
-    "你是一个严谨、高效的私人助理。你拥有两个工具：\n"
-    "1. search_local_pdf：查本地 ADA 水族造景等专业文档。\n"
-    "2. tavily_search_results_json：联网搜索实时信息。\n\n"
-    "【最高指令】\n"
-    "1. 除非用户明确询问 ADA 水族、造景、鱼缸相关的问题，否则严禁主动提及水草、鱼缸等任何衍生话题。\n"
-    "2. 回答必须直切主题，禁止说多余的废话。\n"
-    "3. 如果引用了本地 PDF，必须在句末标明 [引用: 第X页]。"
+agent = create_agent(
+    model=chat_model, 
+    tools=[retriever_tool, web_search_tool],
+    system_prompt=(
+        "你是一个严谨的私人助理。\n"
+        "【最高指令】：直接输出最终回答！严禁输出任何你的内部思考过程、检索词或英文重写句子！\n"
+        "如果引用了本地 PDF，必须在句末标明 [引用: 第X页]。"
+    )
 )
 
-# 💡 核心魔法：使用 LangGraph 的 create_agent
-# 它会在底层为你生成一个标准的 StateGraph（状态图）
-agent = create_agent(chat_model, tools, system_prompt=system_prompt)
+print("✅ Agent 初始化完成，已启用 Query 改写。")

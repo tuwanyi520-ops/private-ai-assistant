@@ -13,6 +13,9 @@ __pycache__/
 *.db
 *.sqlite3
 
+# 向量知识库（公司资料内容，不入仓库）
+chroma_db/
+
 # 系统文件
 .DS_Store
 Thumbs.db

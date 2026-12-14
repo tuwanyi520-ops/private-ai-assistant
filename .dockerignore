@@ -1,0 +1,30 @@
+# ===== 敏感信息（绝不进镜像）=====
+# 真实 API Key 所在文件
+.env
+# 模板里也存了真实 Key，一并排除
+.env.example
+
+# ===== 本地向量知识库（通过挂载或单独上传提供）=====
+chroma_db/
+
+# ===== 本地构建产物 / 缓存 =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ===== 版本控制与 IDE =====
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# ===== 系统文件 =====
+.DS_Store
+Thumbs.db
+
+# ===== 云端无用文件 =====
+# Windows 本地启动脚本
+start.bat
+# 原始公司资料 PDF（云端建库时单独上传，不打进镜像）
+*.pdf

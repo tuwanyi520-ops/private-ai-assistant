@@ -20,7 +20,7 @@ embeddings = OpenAIEmbeddings(
 
 print(" [系统日志] 正在读取 PDF 文件...")
 # 2. 核心：使用 PyPDFLoader 读取 PDF
-loader = PyPDFLoader("test.pdf")
+loader = PyPDFLoader("广州简效智能科技有限公司-公司简介-v3.pdf")
 # load() 会返回一个文档对象列表，里面包含了每一页的内容和页码
 docs = loader.load() 
 
