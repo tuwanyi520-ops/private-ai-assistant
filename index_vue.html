@@ -73,80 +73,194 @@
             background: #b9b9c2;
         }
 
-        /* ===== Markdown 内部样式（浅色主题） ===== */
+        /* ===== AI 回复排版：清晰的 Markdown 阅读体验 ===== */
+        .markdown-body {
+            width: 100%;
+            min-width: 0;
+            color: #30303a;
+            font-size: 14px;
+            line-height: 1.85;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+
+        .markdown-body > *:first-child { margin-top: 0 !important; }
+        .markdown-body > *:last-child { margin-bottom: 0 !important; }
+
         .markdown-body p {
-            margin-bottom: 0.75rem;
-            line-height: 1.7;
+            margin: 0 0 0.9rem;
+            line-height: 1.85;
         }
 
-        .markdown-body p:last-child {
-            margin-bottom: 0;
+        .markdown-body h1,
+        .markdown-body h2,
+        .markdown-body h3,
+        .markdown-body h4,
+        .markdown-body h5,
+        .markdown-body h6 {
+            color: #20202a;
+            font-weight: 650;
+            line-height: 1.45;
+            margin: 1.35rem 0 0.65rem;
         }
 
-        .markdown-body pre {
-            background: #f6f6f8;
-            border: 1px solid #ececf0;
-            padding: 1rem;
-            border-radius: 0.75rem;
-            overflow-x: auto;
-            margin: 0.5rem 0;
+        .markdown-body h1 {
+            font-size: 1.45rem;
+            padding-bottom: 0.45rem;
+            border-bottom: 1px solid #ececf1;
         }
 
-        .markdown-body code {
-            font-family: "Cascadia Code", Consolas, monospace;
-            color: #1f1f24;
+        .markdown-body h2 {
+            font-size: 1.22rem;
+            padding-bottom: 0.35rem;
+            border-bottom: 1px solid #f0f0f3;
         }
 
-        .markdown-body code:not(pre code) {
-            background: #f0f0f4;
-            padding: 0.15rem 0.4rem;
-            border-radius: 0.375rem;
-            color: #474752;
-        }
+        .markdown-body h3 { font-size: 1.08rem; }
+        .markdown-body h4,
+        .markdown-body h5,
+        .markdown-body h6 { font-size: 1rem; }
+
+        .markdown-body strong { color: #20202a; font-weight: 650; }
+        .markdown-body em { color: #555562; }
 
         .markdown-body ul,
         .markdown-body ol {
-            list-style-type: disc;
-            padding-left: 1.5rem;
-            margin-bottom: 0.75rem;
+            padding-left: 1.55rem;
+            margin: 0.45rem 0 1rem;
         }
 
-        .markdown-body ol { list-style-type: decimal; }
+        .markdown-body ul { list-style: disc; }
+        .markdown-body ol { list-style: decimal; }
+        .markdown-body li {
+            padding-left: 0.15rem;
+            margin: 0.28rem 0;
+            line-height: 1.8;
+        }
 
-        .markdown-body li { margin-bottom: 0.3rem; line-height: 1.7; }
+        .markdown-body li > ul,
+        .markdown-body li > ol {
+            margin-top: 0.25rem;
+            margin-bottom: 0.35rem;
+        }
 
         .markdown-body blockquote {
-            border-left: 3px solid #dcdce2;
-            padding-left: 0.9rem;
-            color: #6b6b76;
-            margin: 0.5rem 0;
+            margin: 0.9rem 0;
+            padding: 0.65rem 0.95rem;
+            color: #666675;
+            background: #f8f8fa;
+            border-left: 3px solid #b8c2d3;
+            border-radius: 0 0.5rem 0.5rem 0;
+        }
+
+        .markdown-body blockquote > *:last-child { margin-bottom: 0; }
+
+        .markdown-body hr {
+            border: 0;
+            border-top: 1px solid #e9e9ef;
+            margin: 1.25rem 0;
+        }
+
+        .markdown-body a {
+            color: #2563eb;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+            overflow-wrap: anywhere;
+        }
+
+        .markdown-body code {
+            font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+            font-size: 0.88em;
+            color: #343443;
+        }
+
+        .markdown-body :not(pre) > code {
+            display: inline;
+            padding: 0.15rem 0.38rem;
+            border-radius: 0.35rem;
+            background: #f0f1f5;
+            border: 1px solid #e8e9ef;
+            white-space: break-spaces;
+        }
+
+        .markdown-body pre {
+            max-width: 100%;
+            margin: 0.75rem 0 1rem;
+            padding: 1rem 1.1rem;
+            overflow-x: auto;
+            border: 1px solid #e7e8ee;
+            border-radius: 0.75rem;
+            background: #f7f8fa;
+            line-height: 1.65;
+            tab-size: 4;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .markdown-body pre code {
+            display: block;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: #292936;
+            font-size: 0.86rem;
+            white-space: pre;
+            overflow-wrap: normal;
+            word-break: normal;
         }
 
         .markdown-body table {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            margin: 0.85rem 0 1rem;
+            overflow-x: auto;
             border-collapse: collapse;
-            margin: 0.5rem 0;
+            border-spacing: 0;
+            font-size: 0.9rem;
+            -webkit-overflow-scrolling: touch;
         }
 
         .markdown-body th,
         .markdown-body td {
-            border: 1px solid #e6e6ea;
-            padding: 0.4rem 0.7rem;
+            min-width: 5rem;
+            padding: 0.6rem 0.75rem;
+            border: 1px solid #e5e7eb;
+            text-align: left;
+            vertical-align: top;
+            line-height: 1.65;
         }
 
         .markdown-body th {
-            background: #f6f6f8;
-            color: #1f1f24;
+            background: #f3f5f8;
+            color: #252532;
+            font-weight: 650;
+            white-space: nowrap;
         }
 
-        .markdown-body a { color: #2563eb; text-decoration: underline; }
+        .markdown-body tr:nth-child(even) td { background: #fafbfc; }
 
-        .markdown-body h1, .markdown-body h2, .markdown-body h3 {
-            color: #1f1f24;
-            font-weight: 600;
-            margin: 0.6rem 0 0.4rem;
+        .markdown-body img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 0.6rem;
         }
 
-        .markdown-body strong { color: #1f1f24; }
+        .markdown-body input[type="checkbox"] {
+            margin-right: 0.4rem;
+            accent-color: #333344;
+        }
+
+        /* ===== 移动端 Markdown 适配 ===== */
+        @media (max-width: 640px) {
+            .markdown-body { font-size: 13.5px; line-height: 1.8; }
+            .markdown-body h1 { font-size: 1.3rem; }
+            .markdown-body h2 { font-size: 1.15rem; }
+            .markdown-body h3 { font-size: 1.03rem; }
+            .markdown-body pre { padding: 0.8rem; border-radius: 0.6rem; }
+            .markdown-body pre code { font-size: 0.8rem; }
+            .markdown-body th,
+            .markdown-body td { padding: 0.5rem 0.6rem; }
+        }
 
         /* ===== 移动端适配 ===== */
         @media (max-width: 1023px) {
@@ -279,9 +393,13 @@
                         rows="1"
                         class="flex-1 bg-transparent border-none outline-none text-base text-[#1f1f24] resize-none h-[40px] leading-[40px] max-h-[120px] overflow-y-auto placeholder:text-gray-400"
                         :disabled="isLoading"></textarea>
-                    <button @click="sendMessage" :disabled="isLoading"
-                        class="ml-2 sm:ml-4 bg-[#1f1f24] hover:bg-black text-white px-4 sm:px-6 h-9 sm:h-10 rounded-xl font-medium transition-colors duration-200 disabled:opacity-40 disabled:cursor-not-allowed">
-                        {{ isLoading ? '思考中…' : '发送' }}
+                    <button v-if="isLoading" @click="stopGeneration"
+                        class="ml-2 sm:ml-4 bg-[#f2f2f4] hover:bg-[#e6e6e9] text-[#1f1f24] px-4 sm:px-5 h-9 sm:h-10 rounded-xl font-medium transition-colors duration-200">
+                        停止
+                    </button>
+                    <button v-else @click="sendMessage"
+                        class="ml-2 sm:ml-4 bg-[#1f1f24] hover:bg-black text-white px-4 sm:px-6 h-9 sm:h-10 rounded-xl font-medium transition-colors duration-200">
+                        发送
                     </button>
                 </div>
             </div>
@@ -298,6 +416,8 @@
                 const currentSessionId = ref(null);
                 const inputText = ref('');
                 const isLoading = ref(false);
+                // 当前请求控制器：用于中断正在执行的 SSE 请求
+                const activeController = ref(null);
                 const isSidebarOpen = ref(true);
                 const chatBox = ref(null);
 
@@ -314,6 +434,27 @@
                     const saved = localStorage.getItem('vue_chat_sessions');
                     if (saved) {
                         sessions.value = JSON.parse(saved);
+
+                        // 清理刷新前请求中断留下的空白 AI 占位消息
+                        sessions.value.forEach(session => {
+                            if (!Array.isArray(session.messages)) {
+                                session.messages = [];
+                                return;
+                            }
+
+                            const lastMessage = session.messages[session.messages.length - 1];
+                            if (
+                                lastMessage &&
+                                lastMessage.role === 'ai' &&
+                                !String(lastMessage.content || '').trim()
+                            ) {
+                                session.messages.pop();
+                            }
+                        });
+
+                        // 将清理结果同步回本地缓存，避免下次刷新再次出现灰点
+                        localStorage.setItem('vue_chat_sessions', JSON.stringify(sessions.value));
+
                         if (sessions.value.length > 0) {
                             currentSessionId.value = sessions.value[sessions.value.length - 1].id;
                         }
@@ -372,6 +513,27 @@
                     sendMessage();
                 };
 
+                // --- 方法：停止当前 AI 生成 ---
+                const stopGeneration = () => {
+                    if (!activeController.value) return;
+
+                    activeController.value.abort();
+                    activeController.value = null;
+                    isLoading.value = false;
+
+                    const session = sessions.value.find(s => s.id === currentSessionId.value);
+                    const lastMessage = session?.messages[session.messages.length - 1];
+
+                    // 保留已生成内容；如果一个字都没返回，则显示停止提示
+                    if (lastMessage && lastMessage.role === 'ai') {
+                        lastMessage.content = lastMessage.content
+                            ? lastMessage.content + '\\n\\n（已停止生成）'
+                            : '已停止生成。';
+                    }
+
+                    saveData();
+                };
+
                 // --- 方法：发送消息与接收流 ---
                 const sendMessage = async () => {
                     const text = inputText.value.trim();
@@ -380,7 +542,6 @@
                     const session = sessions.value.find(s => s.id === currentSessionId.value);
                     if (!session) return;
 
-                    // 1. 更新 UI 和标题
                     session.messages.push({ role: 'user', content: text });
                     if (session.title === '新的对话') {
                         session.title = text.substring(0, 10) + (text.length > 10 ? '…' : '');
@@ -389,55 +550,76 @@
                     isLoading.value = true;
                     scrollToBottom();
 
-                    // 2. 占位 AI 消息
                     session.messages.push({ role: 'ai', content: '' });
                     const aiMsgIndex = session.messages.length - 1;
 
+                    const controller = new AbortController();
+                    activeController.value = controller;
+
                     try {
-                        // 发送请求给 FastAPI
                         const response = await fetch('/api/chat', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            // 把历史消息传过去 (不含刚占位的空 AI 消息)
-                            body: JSON.stringify({ messages: session.messages.slice(0, -1) })
+                            body: JSON.stringify({ messages: session.messages.slice(0, -1) }),
+                            signal: controller.signal
                         });
 
                         if (!response.ok) throw new Error('网络请求失败');
+                        if (!response.body) throw new Error('浏览器不支持流式响应');
 
                         const reader = response.body.getReader();
                         const decoder = new TextDecoder('utf-8');
-                        let buffer = "";
+                        let buffer = '';
+                        let streamFinished = false;
 
-                        while (true) {
+                        while (!streamFinished) {
                             const { done, value } = await reader.read();
                             if (done) break;
 
                             buffer += decoder.decode(value, { stream: true });
-                            const lines = buffer.split('\n\n');
-                            buffer = lines.pop() || "";
+                            const lines = buffer.split('\\n\\n');
+                            buffer = lines.pop() || '';
 
                             for (const line of lines) {
-                                if (line.startsWith('data: ')) {
-                                    const dataStr = line.replace('data: ', '').trim();
-                                    if (dataStr === '[DONE]') {
-                                        isLoading.value = false;
-                                        saveData();
-                                        return;
+                                if (!line.startsWith('data: ')) continue;
+
+                                const dataStr = line.slice(6).trim();
+                                if (dataStr === '[DONE]') {
+                                    streamFinished = true;
+                                    break;
+                                }
+
+                                try {
+                                    const data = JSON.parse(dataStr);
+
+                                    if (data.content) {
+                                        session.messages[aiMsgIndex].content += data.content;
+                                        scrollToBottom();
                                     }
-                                    try {
-                                        const data = JSON.parse(dataStr);
-                                        if (data.content) {
-                                            // 直接修改响应式数据，Vue 会自动触发更新
-                                            session.messages[aiMsgIndex].content += data.content;
-                                            scrollToBottom();
-                                        }
-                                    } catch (e) { console.error('解析错误', e); }
+
+                                    if (data.error) {
+                                        session.messages[aiMsgIndex].content =
+                                            (session.messages[aiMsgIndex].content || '') +
+                                            '\\n\\n执行失败：' + data.error;
+                                        streamFinished = true;
+                                        break;
+                                    }
+                                } catch (e) {
+                                    console.error('SSE 数据解析错误', e, dataStr);
                                 }
                             }
                         }
+
                     } catch (error) {
-                        session.messages[aiMsgIndex].content = '出错了：' + error.message;
-                        isLoading.value = false;
+                        if (error.name !== 'AbortError') {
+                            session.messages[aiMsgIndex].content = '出错了：' + error.message;
+                            console.error('聊天请求失败：', error);
+                        }
+                    } finally {
+                        if (activeController.value === controller) {
+                            activeController.value = null;
+                            isLoading.value = false;
+                        }
                         saveData();
                     }
                 };
@@ -445,8 +627,36 @@
                 // --- 工具：Markdown 渲染 ---
                 const renderMarkdown = (text) => {
                     if (!text) return '';
-                    // 使用 Marked 库解析，并开启换行支持
-                    return marked.parse(text, { breaks: true });
+
+                    let content = String(text).replace(/\r\n?/g, '\n');
+
+                    // 分离围栏代码块，只修复普通文本，避免改动代码示例。
+                    const parts = content.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
+
+                    content = parts.map((part, index) => {
+                        if (index % 2 === 1) return part;
+
+                        // 修复标题紧贴上一段文字的情况：
+                        // 例如“……形成对比### 3. 北京” -> “……形成对比\n\n### 3. 北京”
+                        // 空行可以结束前面的无序列表，避免标题继续留在列表项内部。
+                        part = part.replace(
+                            /([^\n])[\t ]*(#{1,6}[\t ]+(?=(?:\d{1,2}[.、．)]|[一二三四五六七八九十]+[、．])))/g,
+                            '$1\n\n$2'
+                        );
+
+                        // 如果标题前已经有换行但没有空行，补一个空行。
+                        part = part.replace(
+                            /([^\n])\n(#{1,6}[\t ]+(?=(?:\d{1,2}[.、．)]|[一二三四五六七八九十]+[、．])))/g,
+                            '$1\n\n$2'
+                        );
+
+                        return part;
+                    }).join('');
+
+                    return marked.parse(content, {
+                        gfm: true,
+                        breaks: true
+                    });
                 };
 
                 // --- 生命周期 ---
@@ -474,6 +684,7 @@
                     deleteChat,
                     quickAsk,
                     sendMessage,
+                    stopGeneration,
                     renderMarkdown
                 };
             }
