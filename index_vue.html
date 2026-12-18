@@ -105,23 +105,23 @@
         }
 
         .markdown-body h1 {
-            font-size: 1.45rem;
-            padding-bottom: 0.45rem;
+            font-size: 1.25rem;
+            padding-bottom: 0.35rem;
             border-bottom: 1px solid #ececf1;
         }
 
         .markdown-body h2 {
-            font-size: 1.22rem;
-            padding-bottom: 0.35rem;
+            font-size: 1.15rem;
+            padding-bottom: 0.3rem;
             border-bottom: 1px solid #f0f0f3;
         }
 
-        .markdown-body h3 { font-size: 1.08rem; }
+        .markdown-body h3 { font-size: 1.05rem; }
         .markdown-body h4,
         .markdown-body h5,
         .markdown-body h6 { font-size: 1rem; }
 
-        .markdown-body strong { color: #20202a; font-weight: 650; }
+        .markdown-body strong { color: #20202a; font-weight: 600; }
         .markdown-body em { color: #555562; }
 
         .markdown-body ul,
@@ -443,10 +443,10 @@
                             }
 
                             const lastMessage = session.messages[session.messages.length - 1];
-                            if (
+                           if (
                                 lastMessage &&
                                 lastMessage.role === 'ai' &&
-                                !String(lastMessage.content || '').trim()
+                                (!lastMessage.content || lastMessage.content === '正在思考...')
                             ) {
                                 session.messages.pop();
                             }
@@ -652,7 +652,24 @@
 
                         return part;
                     }).join('');
+                    // 🆕 防止模型把整段故事/正文塞进 # 标题里
+                    content = content.replace(/^(#{1,6})[ \t]*(.+)$/gm, (match, hashes, text) => {
+                        const clean = text.trim();
 
+                        // 标题太长，或者包含句号/问号/感叹号，说明这是正文不是标题
+                        if (clean.length > 30 || /[。！？.!?]/.test(clean)) {
+                            // 按句号/问号/感叹号拆回正常段落
+                            return clean.replace(/([。！？!?])/g, '$1\n\n');
+                        }
+
+                        return `${hashes} ${clean}`;
+                    });
+
+                    // 🆕 防止整篇回答被 ** 整体包住导致全篇加粗
+                    const trimmed = content.trim();
+                    if (trimmed.startsWith('**') && trimmed.endsWith('**') && trimmed.length > 80) {
+                        content = trimmed.slice(2, -2);
+                    }
                     return marked.parse(content, {
                         gfm: true,
                         breaks: true
@@ -666,6 +683,14 @@
                     isSidebarOpen.value = window.innerWidth >= 1024;
                     scrollToBottom();
                 });
+                let saveTimer = null;
+
+                const saveDataDebounced = () => {
+                    clearTimeout(saveTimer);
+                    saveTimer = setTimeout(() => {
+                        localStorage.setItem('vue_chat_sessions', JSON.stringify(sessions.value));
+                    }, 500);
+                };
 
                 // 深度监听数据变化，自动保存到 LocalStorage
                 watch(sessions, saveData, { deep: true });
