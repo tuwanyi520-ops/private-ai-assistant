@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 import json
@@ -20,16 +20,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 class ChatRequest(BaseModel):
     messages: List[dict]
 
+
 @app.post("/api/chat")
-async def chat_endpoint(request: ChatRequest):
+async def chat_endpoint(request: Request, body: ChatRequest):
 
     async def event_generator():
         try:
             raw_messages = []
-            for m in request.messages:
+            for m in body.messages:
                 if m["role"] == "user":
                     raw_messages.append(HumanMessage(content=m["content"]))
                 else:
@@ -38,20 +40,51 @@ async def chat_endpoint(request: ChatRequest):
             # 暂时使用完整历史消息，先排除原先 max_tokens=100 过小的问题。
             logging.info("收到聊天请求，消息数：%s", len(raw_messages))
 
+            from langchain_core.messages.utils import count_tokens_approximately
+
+            trimmed_messages = trim_messages(
+                raw_messages,
+                max_tokens=4000,
+                strategy="last",
+                token_counter=count_tokens_approximately,
+                start_on="human",
+                include_system=True,
+            )
+            TOOL_STATUS_MAP = {
+                "search_local_pdf": "正在检索公司资料…",
+                "tavily_search_results_json": "正在联网搜索…",
+            }
+            config = {"recursion_limit": 6}
+            # ③ 把裁剪后的消息传给 Agent（把原来的 raw_messages 换成 trimmed_messages）
             async for event in agent.astream_events(
-                {"messages": raw_messages},
-                version="v2"
+                {"messages": trimmed_messages},
+                version="v2",
+                config=config,
             ):
                 event_name = event.get("event")
                 logging.info("Agent 事件：%s | %s", event_name, event.get("name"))
+                tool_name = event.get("name", "")
+
+                if event_name == "on_tool_start":
+                    status = TOOL_STATUS_MAP.get(
+                        tool_name, f"正在调用工具：{tool_name}…"
+                    )
+                    yield f"data: {json.dumps({'status': status}, ensure_ascii=False)}\n\n"
+                    continue
+
+                if event_name == "on_tool_end":
+                    yield f"data: {json.dumps({'status': '资料已拿到，正在整理回答…'}, ensure_ascii=False)}\n\n"
+                    continue
 
                 if event_name == "on_chat_model_stream":
                     chunk = event["data"]["chunk"]
                     content = chunk.content
                     if isinstance(content, str) and content:
-                        yield f"data: {json.dumps({'content': content}, ensure_ascii=False)}\\n\\n"
-
-            yield "data: [DONE]\\n\\n"
+                        yield f"data: {json.dumps({'content': content}, ensure_ascii=False)}\n\n"
+                if await request.is_disconnected():
+                    logging.info("客户端已断开，停止生成")
+                    break
+            yield "data: [DONE]\n\n"
 
         except asyncio.CancelledError:
             # 浏览器刷新、关闭页面或点击停止时，允许取消信号向上抛出。
@@ -59,8 +92,8 @@ async def chat_endpoint(request: ChatRequest):
             raise
         except Exception as e:
             logging.exception("Agent 执行失败")
-            yield f"data: {json.dumps({'error': str(e)}, ensure_ascii=False)}\\n\\n"
-            yield "data: [DONE]\\n\\n"
+            yield f"data: {json.dumps({'error': str(e)}, ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
 
     return StreamingResponse(
         event_generator(),
@@ -70,6 +103,7 @@ async def chat_endpoint(request: ChatRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
 
 @app.get("/")
 async def index():

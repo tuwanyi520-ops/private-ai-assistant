@@ -74,6 +74,19 @@
         }
 
         /* ===== AI 回复排版：清晰的 Markdown 阅读体验 ===== */
+        /* AI 回复气泡：短内容按内容收缩，长内容最多占聊天区 90% */
+        .ai-message-bubble {
+            flex: 0 1 auto;
+            width: fit-content;
+            max-width: min(90%, 1100px);
+        }
+
+        /* 含表格/代码块的长内容（如周报模板）使用更宽的阅读区域 */
+        .ai-message-bubble:has(.markdown-body table),
+        .ai-message-bubble:has(.markdown-body pre) {
+            width: min(90%, 1100px);
+        }
+
         .markdown-body {
             width: 100%;
             min-width: 0;
@@ -368,10 +381,13 @@
 
                     <!-- AI 气泡 (支持 Markdown 渲染) -->
                     <div v-else
-                        class="max-w-[88%] sm:max-w-[85%] md:max-w-[70%] bg-white border border-[#e9e9ee] text-[#1f1f24] rounded-2xl rounded-bl-md px-4 py-2.5 sm:px-5 sm:py-3">
+                        class="ai-message-bubble min-w-0 bg-white border border-[#e9e9ee] text-[#1f1f24] rounded-2xl rounded-bl-md px-4 py-2.5 sm:px-5 sm:py-3">
                         <!-- 正在等待第一个字时显示打字动画 -->
                         <div v-if="!msg.content" class="typing-dots py-1">
                             <span></span><span></span><span></span>
+                            <span v-if="isLoading && index === currentMessages.length - 1" class="text-xs text-gray-400">
+                                {{ currentStatus || '正在思考…' }}
+                            </span>
                         </div>
                         <!-- 使用 v-html 渲染 Markdown 解析后的 HTML -->
                         <div v-else class="markdown-body" v-html="renderMarkdown(msg.content)"></div>
@@ -414,6 +430,7 @@
                 // --- 状态管理 ---
                 const sessions = ref([]);
                 const currentSessionId = ref(null);
+                const currentStatus = ref('正在思考…');
                 const inputText = ref('');
                 const isLoading = ref(false);
                 // 当前请求控制器：用于中断正在执行的 SSE 请求
@@ -508,8 +525,53 @@
 
                 // --- 方法：点击引导话题快捷提问 ---
                 const quickAsk = (tip) => {
-                    // 去掉话题里的 emoji 前缀再发送
-                    inputText.value = tip.replace(/^.*?\s/, '').trim();
+                    // 快捷入口显示简短文案，实际发送明确的任务要求，减少格式混乱。
+                    if (tip.includes('用 Markdown 写一份周报模板')) {
+                        inputText.value = `请生成一份可直接填写的中文周报模板。
+
+请严格按以下结构输出，所有标题、段落、列表和表格必须分块换行：
+
+# 周报模板
+
+## 一、基本信息
+- 姓名：
+- 部门/岗位：
+- 报告周期：
+- 提交日期：
+
+## 二、本周工作总结
+请使用一个标准 Markdown 表格，必须包含表头、分隔行和 3 条空白示例行。表格列为：序号、工作事项、完成情况、交付物或成果、耗时。
+
+## 三、关键进展与亮点
+- 重点事项一：
+- 重点事项二：
+
+## 四、问题与风险
+请使用一个标准 Markdown 表格，列为：问题描述、影响范围、当前处理方式、需要的支持，并提供 2 条空白示例行。
+
+## 五、下周工作计划
+1. 事项一：目标、预期产出、计划完成时间。
+2. 事项二：目标、预期产出、计划完成时间。
+3. 事项三：目标、预期产出、计划完成时间。
+
+## 六、资源与协作需求
+- 需要协调的部门或人员：
+- 期望反馈时间：
+
+## 七、个人复盘与建议
+- 本周收获：
+- 待改进之处：
+
+格式约束：
+1. 每个标题必须独占一行，标题前后各空一行。
+2. 表格必须严格使用 GFM 格式；表头下一行必须是由 --- 组成的分隔行，分隔行与数据行之间不能插入空行。
+3. 表格每一行必须独占一行，列数保持一致；不要把表格放在列表项内部。
+4. 有序列表每项独占一行。
+5. 不要把标题、表格或编号列表接在上一段文字末尾。
+6. 只输出模板，不要添加模板使用说明。`;
+                    } else {
+                        inputText.value = tip.replace(/^.*?\s/, '').trim();
+                    }
                     sendMessage();
                 };
 
@@ -577,7 +639,7 @@
                             if (done) break;
 
                             buffer += decoder.decode(value, { stream: true });
-                            const lines = buffer.split('\\n\\n');
+                            const lines = buffer.split('\n\n');
                             buffer = lines.pop() || '';
 
                             for (const line of lines) {
@@ -592,7 +654,13 @@
                                 try {
                                     const data = JSON.parse(dataStr);
 
+                                    if (data.status) {
+                                        currentStatus.value = data.status;
+                                        continue;
+                                    }
+
                                     if (data.content) {
+                                        currentStatus.value = '';
                                         session.messages[aiMsgIndex].content += data.content;
                                         scrollToBottom();
                                     }
@@ -628,49 +696,8 @@
                 const renderMarkdown = (text) => {
                     if (!text) return '';
 
-                    let content = String(text).replace(/\r\n?/g, '\n');
-
-                    // 分离围栏代码块，只修复普通文本，避免改动代码示例。
-                    const parts = content.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
-
-                    content = parts.map((part, index) => {
-                        if (index % 2 === 1) return part;
-
-                        // 修复标题紧贴上一段文字的情况：
-                        // 例如“……形成对比### 3. 北京” -> “……形成对比\n\n### 3. 北京”
-                        // 空行可以结束前面的无序列表，避免标题继续留在列表项内部。
-                        part = part.replace(
-                            /([^\n])[\t ]*(#{1,6}[\t ]+(?=(?:\d{1,2}[.、．)]|[一二三四五六七八九十]+[、．])))/g,
-                            '$1\n\n$2'
-                        );
-
-                        // 如果标题前已经有换行但没有空行，补一个空行。
-                        part = part.replace(
-                            /([^\n])\n(#{1,6}[\t ]+(?=(?:\d{1,2}[.、．)]|[一二三四五六七八九十]+[、．])))/g,
-                            '$1\n\n$2'
-                        );
-
-                        return part;
-                    }).join('');
-                    // 🆕 防止模型把整段故事/正文塞进 # 标题里
-                    content = content.replace(/^(#{1,6})[ \t]*(.+)$/gm, (match, hashes, text) => {
-                        const clean = text.trim();
-
-                        // 标题太长，或者包含句号/问号/感叹号，说明这是正文不是标题
-                        if (clean.length > 30 || /[。！？.!?]/.test(clean)) {
-                            // 按句号/问号/感叹号拆回正常段落
-                            return clean.replace(/([。！？!?])/g, '$1\n\n');
-                        }
-
-                        return `${hashes} ${clean}`;
-                    });
-
-                    // 🆕 防止整篇回答被 ** 整体包住导致全篇加粗
-                    const trimmed = content.trim();
-                    if (trimmed.startsWith('**') && trimmed.endsWith('**') && trimmed.length > 80) {
-                        content = trimmed.slice(2, -2);
-                    }
-                    return marked.parse(content, {
+                    // 不用正则改写 Markdown 结构，避免破坏表格、列表和代码块。
+                    return marked.parse(String(text).replace(/\r\n?/g, '\n'), {
                         gfm: true,
                         breaks: true
                     });
@@ -693,7 +720,7 @@
                 };
 
                 // 深度监听数据变化，自动保存到 LocalStorage
-                watch(sessions, saveData, { deep: true });
+                watch(sessions, saveDataDebounced, { deep: true });
 
                 return {
                     sessions,
