@@ -6,9 +6,11 @@ import asyncio
 import logging
 from pydantic import BaseModel
 from typing import List
-
+import os
 from agent_setup import agent, chat_model
 from langchain_core.messages import HumanMessage, AIMessage, trim_messages
+from typing import Literal
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 app = FastAPI()
 
@@ -21,8 +23,31 @@ app.add_middleware(
 )
 
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "ai"]
+
+    content: str = Field(min_length=1, max_length=12000)
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("消息内容不能为空")
+
+        return value
+
+
 class ChatRequest(BaseModel):
-    messages: List[dict]
+    messages: list[ChatMessage] = Field(min_length=1, max_length=40)
+
+    @model_validator(mode="after")
+    def validate_last_message(self):
+        if self.messages[-1].role != "user":
+            raise ValueError("最后一条消息必须是用户消息")
+
+        return self
 
 
 @app.post("/api/chat")
@@ -54,13 +79,16 @@ async def chat_endpoint(request: Request, body: ChatRequest):
                 "search_local_pdf": "正在检索公司资料…",
                 "tavily_search_results_json": "正在联网搜索…",
             }
-            config = {"recursion_limit": 6}
+            config = {"recursion_limit": int(os.getenv("AGENT_RECURSION_LIMIT", "8"))}
             # ③ 把裁剪后的消息传给 Agent（把原来的 raw_messages 换成 trimmed_messages）
             async for event in agent.astream_events(
                 {"messages": trimmed_messages},
                 version="v2",
                 config=config,
             ):
+                if await request.is_disconnected():
+                    logging.info("客户端已断开，停止生成")
+                    break
                 event_name = event.get("event")
                 logging.info("Agent 事件：%s | %s", event_name, event.get("name"))
                 tool_name = event.get("name", "")
@@ -81,19 +109,30 @@ async def chat_endpoint(request: Request, body: ChatRequest):
                     content = chunk.content
                     if isinstance(content, str) and content:
                         yield f"data: {json.dumps({'content': content}, ensure_ascii=False)}\n\n"
-                if await request.is_disconnected():
-                    logging.info("客户端已断开，停止生成")
-                    break
+                if event_name == "on_tool_error":
+                    yield format_sse(
+                        {"status": f"工具 {tool_name} 执行失败，正在处理..."}
+                    )
+                    continue
+
             yield "data: [DONE]\n\n"
 
         except asyncio.CancelledError:
             # 浏览器刷新、关闭页面或点击停止时，允许取消信号向上抛出。
             logging.info("客户端断开连接，Agent 流程收到取消信号")
             raise
-        except Exception as e:
+        except asyncio.CancelledError:
+            logging.info("Agent 流程被客户端取消")
+            raise
+
+        except Exception:
             logging.exception("Agent 执行失败")
-            yield f"data: {json.dumps({'error': str(e)}, ensure_ascii=False)}\n\n"
-            yield "data: [DONE]\n\n"
+
+        yield format_sse(
+            {"error": "服务暂时出现异常，请稍后重试", "code": "AGENT_EXECUTION_FAILED"}
+        )
+
+    yield "data: [DONE]\n\n"
 
     return StreamingResponse(
         event_generator(),
@@ -103,6 +142,10 @@ async def chat_endpoint(request: Request, body: ChatRequest):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+def format_sse(data):
+    return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 @app.get("/")

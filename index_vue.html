@@ -434,7 +434,7 @@
                 const inputText = ref('');
                 const isLoading = ref(false);
                 // 当前请求控制器：用于中断正在执行的 SSE 请求
-                const activeController = ref(null);
+                const activeRequest  = ref(null);
                 const isSidebarOpen = ref(true);
                 const chatBox = ref(null);
 
@@ -445,7 +445,15 @@
                     '🎈 给我讲个甜甜的小故事',
                     '🔍 今天有什么有趣的新闻？'
                 ]);
+                const findRequestMessage = (request) => {
+                    const session = sessions.value.find(
+                        item => item.id === request.sessionId
+                    );
 
+                    return session?.messages.find(
+                        item => item.id === request.messageId
+                    );
+                };
                 // --- 数据持久化 (LocalStorage) ---
                 const loadData = () => {
                     const saved = localStorage.getItem('vue_chat_sessions');
@@ -577,121 +585,241 @@
 
                 // --- 方法：停止当前 AI 生成 ---
                 const stopGeneration = () => {
-                    if (!activeController.value) return;
+                    const request = activeRequest.value;
 
-                    activeController.value.abort();
-                    activeController.value = null;
-                    isLoading.value = false;
+                    if (!request) return;
 
-                    const session = sessions.value.find(s => s.id === currentSessionId.value);
-                    const lastMessage = session?.messages[session.messages.length - 1];
+                    request.stopRequested = true;
 
-                    // 保留已生成内容；如果一个字都没返回，则显示停止提示
-                    if (lastMessage && lastMessage.role === 'ai') {
-                        lastMessage.content = lastMessage.content
-                            ? lastMessage.content + '\\n\\n（已停止生成）'
-                            : '已停止生成。';
+                    const message = findRequestMessage(request);
+
+                    if (message) {
+                        message.statusText = '正在停止生成...';
                     }
 
-                    saveData();
+                    request.controller.abort();
                 };
 
                 // --- 方法：发送消息与接收流 ---
                 const sendMessage = async () => {
                     const text = inputText.value.trim();
-                    if (!text || isLoading.value || !currentSessionId.value) return;
 
-                    const session = sessions.value.find(s => s.id === currentSessionId.value);
+                    if (!text || isLoading.value || !currentSessionId.value) {
+                        return;
+                    }
+
+                    const sessionId = currentSessionId.value;
+
+                    const session = sessions.value.find(
+                        item => item.id === sessionId
+                    );
+
                     if (!session) return;
 
-                    session.messages.push({ role: 'user', content: text });
-                    if (session.title === '新的对话') {
-                        session.title = text.substring(0, 10) + (text.length > 10 ? '…' : '');
-                    }
-                    inputText.value = '';
-                    isLoading.value = true;
-                    scrollToBottom();
+                    // 添加用户消息
+                    session.messages.push({
+                        id: crypto.randomUUID(),
+                        role: 'user',
+                        content: text
+                    });
 
-                    session.messages.push({ role: 'ai', content: '' });
-                    const aiMsgIndex = session.messages.length - 1;
+                    if (session.title === '新的对话') {
+                        session.title =
+                            text.substring(0, 10) +
+                            (text.length > 10 ? '…' : '');
+                    }
+
+                    inputText.value = '';
+
+                    // 创建 AI 消息对象
+                    const aiMessage = {
+                        id: crypto.randomUUID(),
+                        role: 'ai',
+                        content: '',
+                        status: 'pending',
+                        statusText: '正在思考...'
+                    };
+
+                    session.messages.push(aiMessage);
+
+                    isLoading.value = true;
 
                     const controller = new AbortController();
-                    activeController.value = controller;
+
+                    const request = {
+                        sessionId,
+                        messageId: aiMessage.id,
+                        controller,
+                        stopRequested: false
+                    };
+
+                    activeRequest.value = request;
+
+                    if (currentSessionId.value === sessionId) {
+                        scrollToBottom();
+                    }
+
+                    // 只将有效的历史对话发送给后端
+                    const history = session.messages
+                        .filter(message => {
+                            if (message.role === 'user') {
+                                return true;
+                            }
+
+                            if (message.role === 'ai') {
+                                return (
+                                    !message.status ||
+                                    message.status === 'completed'
+                                );
+                            }
+
+                            return false;
+                        })
+                        .map(message => ({
+                            role: message.role,
+                            content: message.content
+                        }));
+
+                    let buffer = '';
+                    let receivedDone = false;
+
+                    // 处理一条 SSE 事件
+                    const processFrame = (frame) => {
+                        const lines = frame
+                            .replace(/\r\n/g, '\n')
+                            .split('\n');
+
+                        const dataLines = lines.filter(
+                            line => line.startsWith('data:')
+                        );
+
+                        if (!dataLines.length) return;
+
+                        const dataStr = dataLines
+                            .map(line => line.slice(5).trimStart())
+                            .join('\n');
+
+                        if (dataStr === '[DONE]') {
+                            receivedDone = true;
+
+                            if (aiMessage.status === 'pending') {
+                                aiMessage.status = 'completed';
+                                aiMessage.statusText = '';
+                            }
+
+                            return;
+                        }
+
+                        try {
+                            const data = JSON.parse(dataStr);
+
+                            if (data.status) {
+                                aiMessage.statusText = data.status;
+                            }
+
+                            if (data.content) {
+                                aiMessage.content += data.content;
+                                aiMessage.statusText = '';
+
+                                if (currentSessionId.value === sessionId) {
+                                    scrollToBottom();
+                                }
+                            }
+
+                            if (data.error) {
+                                aiMessage.status = 'error';
+                                aiMessage.statusText = data.error;
+                            }
+
+                        } catch (error) {
+                            console.error('SSE 数据解析失败', error, dataStr);
+                        }
+                    };
 
                     try {
                         const response = await fetch('/api/chat', {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ messages: session.messages.slice(0, -1) }),
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                messages: history
+                            }),
                             signal: controller.signal
                         });
 
-                        if (!response.ok) throw new Error('网络请求失败');
-                        if (!response.body) throw new Error('浏览器不支持流式响应');
+                        if (!response.ok) {
+                            throw new Error(`请求失败：HTTP ${response.status}`);
+                        }
+
+                        if (!response.body) {
+                            throw new Error('浏览器不支持流式响应');
+                        }
 
                         const reader = response.body.getReader();
                         const decoder = new TextDecoder('utf-8');
-                        let buffer = '';
-                        let streamFinished = false;
 
-                        while (!streamFinished) {
+                        while (!receivedDone) {
                             const { done, value } = await reader.read();
+
                             if (done) break;
 
-                            buffer += decoder.decode(value, { stream: true });
-                            const lines = buffer.split('\n\n');
-                            buffer = lines.pop() || '';
+                            buffer += decoder.decode(value, {
+                                stream: true
+                            }).replace(/\r\n/g, '\n');
 
-                            for (const line of lines) {
-                                if (!line.startsWith('data: ')) continue;
+                            let separatorIndex;
 
-                                const dataStr = line.slice(6).trim();
-                                if (dataStr === '[DONE]') {
-                                    streamFinished = true;
-                                    break;
-                                }
+                            while (
+                                (separatorIndex = buffer.indexOf('\n\n')) !== -1
+                                && !receivedDone
+                            ) {
+                                const frame = buffer.slice(0, separatorIndex);
 
-                                try {
-                                    const data = JSON.parse(dataStr);
+                                buffer = buffer.slice(separatorIndex + 2);
 
-                                    if (data.status) {
-                                        currentStatus.value = data.status;
-                                        continue;
-                                    }
-
-                                    if (data.content) {
-                                        currentStatus.value = '';
-                                        session.messages[aiMsgIndex].content += data.content;
-                                        scrollToBottom();
-                                    }
-
-                                    if (data.error) {
-                                        session.messages[aiMsgIndex].content =
-                                            (session.messages[aiMsgIndex].content || '') +
-                                            '\\n\\n执行失败：' + data.error;
-                                        streamFinished = true;
-                                        break;
-                                    }
-                                } catch (e) {
-                                    console.error('SSE 数据解析错误', e, dataStr);
-                                }
+                                processFrame(frame);
                             }
                         }
 
+                        // 刷新 TextDecoder 内部剩余内容
+                        buffer += decoder.decode();
+
+                        if (buffer.trim() && !receivedDone) {
+                            processFrame(buffer);
+                        }
+
+                        // 连接结束但没有收到 DONE
+                        if (
+                            !receivedDone &&
+                            aiMessage.status === 'pending'
+                        ) {
+                            aiMessage.status = 'interrupted';
+                            aiMessage.statusText = '连接提前结束，回答可能不完整。';
+                        }
+
                     } catch (error) {
-                        if (error.name !== 'AbortError') {
-                            session.messages[aiMsgIndex].content = '出错了：' + error.message;
+                        if (error.name === 'AbortError') {
+                            aiMessage.status = 'stopped';
+                            aiMessage.statusText = '已停止生成';
+                        } else {
+                            aiMessage.status = 'error';
+                            aiMessage.statusText = '请求失败：' + error.message;
+
                             console.error('聊天请求失败：', error);
                         }
+
                     } finally {
-                        if (activeController.value === controller) {
-                            activeController.value = null;
+                        // 只清理当前请求，不能影响其他请求
+                        if (activeRequest.value === request) {
+                            activeRequest.value = null;
                             isLoading.value = false;
+                            currentStatus.value = '';
                         }
+
                         saveData();
                     }
                 };
-
                 // --- 工具：Markdown 渲染 ---
                 const renderMarkdown = (text) => {
                     if (!text) return '';
