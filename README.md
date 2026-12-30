@@ -16,7 +16,7 @@
 - **LLM & 向量模型**：DeepSeek (Chat) + 智谱 (Embedding)
 - **向量数据库**：ChromaDB
 - **前端 UI**：Vue 3 CDN、Marked.js、Tailwind CSS
-- **后端**FastAPI、Uvicorn
+- **后端**：FastAPI、Uvicorn
 - **联网搜索**：Tavily Search API
 
 ---
