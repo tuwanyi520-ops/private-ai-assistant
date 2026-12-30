@@ -1,6 +1,8 @@
 import os
 import logging
 from dotenv import load_dotenv
+import asyncio
+import time
 
 # 💡 开启日志打印：这样你就能在终端看到大模型改写了什么搜索词
 logging.basicConfig(level=logging.INFO)
@@ -41,6 +43,8 @@ embeddings = OpenAIEmbeddings(
     model="embedding-2",
     check_embedding_ctx_length=False,
     chunk_size=10,
+    request_timeout=20,
+    max_retries=1,
 )
 
 vectorstore = Chroma(
@@ -57,28 +61,33 @@ QUERY_PROMPT = PromptTemplate(
 生成查询：""",
 )
 
-multi_query_retriever = MultiQueryRetriever.from_llm(
-    retriever=base_retriever, llm=chat_model, prompt=QUERY_PROMPT, include_original=True
-)
+# 💡 查询改写与重排说明：
+# MultiQuery 会额外调用一次大模型生成改写查询，并对每个查询分别调用 Embedding 接口；
+# FlashRank 首次运行还需下载模型。对单个 PDF 的小知识库收益有限，默认关闭以减少延迟。
+# 如需更高质量的召回，在 .env 中设置 USE_MULTI_QUERY=1、USE_RERANK=1 即可开启。
+USE_MULTI_QUERY = os.getenv("USE_MULTI_QUERY", "0").strip() == "1"
+USE_RERANK = os.getenv("USE_RERANK", "0").strip() == "1"
 
-# 💡 核心魔法 2：Rerank 重排序
-# top_n=2 表示经过重排后，只把最最最相关的 2 个片段交给大模型
-# 是否启用 FlashRank 重排序
-USE_RERANK = os.getenv("USE_RERANK", "1").strip() == "1"
+final_retriever = base_retriever
+
+if USE_MULTI_QUERY:
+    final_retriever = MultiQueryRetriever.from_llm(
+        retriever=base_retriever,
+        llm=chat_model,
+        prompt=QUERY_PROMPT,
+        include_original=True,
+    )
+    logging.info("RAG 已启用 MultiQuery 查询改写")
 
 if USE_RERANK:
+    # top_n=3 表示经过重排后，只把最相关的 3 个片段交给大模型
     compressor = FlashrankRerank(top_n=3)
 
     final_retriever = ContextualCompressionRetriever(
-        base_compressor=compressor, base_retriever=multi_query_retriever
+        base_compressor=compressor, base_retriever=final_retriever
     )
 
     logging.info("RAG 已启用 FlashRank 重排序")
-
-else:
-    final_retriever = multi_query_retriever
-
-    logging.info("RAG 未启用 FlashRank 重排序")
 
 
 # 注册最终检索器
@@ -92,17 +101,35 @@ else:
 #     ),
 # )
 @tool
-def search_local_pdf(query: str) -> str:
+async def search_local_pdf(query: str) -> str:
     """
     检索企业本地 PDF 知识库。
 
     用于查询公司的简介、业务范围、产品服务、
     团队信息、企业资质和客户案例等内容。
     """
-    docs = final_retriever.invoke(query)
+
+    start_time = time.perf_counter()
+
+    logging.info("[RAG] 开始检索本地知识库，query=%s", query)
+
+    try:
+        docs = await asyncio.wait_for(final_retriever.ainvoke(query), timeout=30)
+
+    except asyncio.TimeoutError:
+        logging.error("[RAG] 本地知识库检索超过 30 秒")
+        return "[检索失败] 本地知识库查询超时，请稍后重试。"
+
+    except Exception:
+        logging.exception("[RAG] 本地知识库检索失败")
+        return "[检索失败] 本地知识库暂时不可用，请稍后重试。"
+
+    elapsed = time.perf_counter() - start_time
+
+    logging.info("[RAG] 检索完成，命中 %s 个片段，耗时 %.2f 秒", len(docs), elapsed)
 
     if not docs:
-        return "知识库中没有检索到相关资料，请明确告知用户当前没有足够依据。"
+        return "[未找到证据] 知识库中没有检索到相关资料，请明确告知用户资料不足。"
 
     results = []
 
@@ -159,6 +186,13 @@ SYSTEM_PROMPT = """
 8. 不要用代码围栏包裹普通表格；只有用户要求代码或原样文本时才使用代码围栏。
 9. 复杂内容优先使用标题和列表；只有适合横向比较时才使用表格。
 10. 输出前检查 Markdown 结构，确保标题、列表、表格没有粘连。
+- 当需要调用工具时，必须直接调用工具，不要在调用前输出任何过渡语、
+  英文说明、状态描述或“我来帮你查询”等内容。
+- 不要向用户展示工具调用前的中间文本。
+- 只有收到工具结果后，才开始组织最终回答。
+- 如果工具返回包含 [检索失败]，必须如实告知用户检索失败，
+  不得使用模型自身知识编造企业资料。
+- 如果工具返回包含 [未找到证据]，明确告知用户知识库没有足够依据。
 """
 
 agent = create_agent(
@@ -167,4 +201,8 @@ agent = create_agent(
     system_prompt=SYSTEM_PROMPT,
 )
 
-print("✅ Agent 初始化完成，已启用 Query 改写。")
+print(
+    "✅ Agent 初始化完成（查询改写：{}，重排序：{}）。".format(
+        "开启" if USE_MULTI_QUERY else "关闭", "开启" if USE_RERANK else "关闭"
+    )
+)

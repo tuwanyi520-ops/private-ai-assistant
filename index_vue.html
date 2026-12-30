@@ -13,7 +13,7 @@
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <!-- Marked (用于解析大模型返回的 Markdown) -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
     <style>
         /* ===== 全局：白色简约风 ===== */
         html,
@@ -29,16 +29,22 @@
             gap: 6px;
         }
 
-        .typing-dots span {
+        .typing-dots span:not(.typing-text) {
             width: 6px;
             height: 6px;
             border-radius: 50%;
             background: #c4c4cc;
             animation: bounceDot 1.2s ease-in-out infinite;
+            flex-shrink: 0;
         }
 
-        .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
-        .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+        .typing-dots span:not(.typing-text):nth-child(2) { animation-delay: 0.2s; }
+        .typing-dots span:not(.typing-text):nth-child(3) { animation-delay: 0.4s; }
+
+        /* 状态文字不参与圆点动画，单行显示 */
+        .typing-text {
+            white-space: nowrap;
+        }
 
         @keyframes bounceDot {
             0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
@@ -340,7 +346,7 @@
                     ☰
                 </button>
                 <h1 class="text-base sm:text-lg font-semibold text-[#1f1f24] truncate">涂涂的私人 AI 助理</h1>
-                <div v-if="isLoading" class="ml-4 typing-dots">
+                <div v-if="isCurrentSessionLoading" class="ml-4 typing-dots">
                     <span></span><span></span><span></span>
                 </div>
             </header>
@@ -364,7 +370,7 @@
                 </div>
 
                 <!-- 消息气泡 -->
-                <div v-for="(msg, index) in currentMessages" :key="index" class="flex w-full items-end gap-2 msg-enter"
+                <div v-for="(msg, index) in currentMessages" :key="`${currentSessionId}-${msg.id || index}`" class="flex w-full items-end gap-2 msg-enter"
                     :class="msg.role === 'user' ? 'justify-end' : 'justify-start'">
 
                     <!-- AI 头像 -->
@@ -380,19 +386,25 @@
                     </div>
 
                     <!-- AI 气泡 (支持 Markdown 渲染) -->
-                    <div v-else
-                        class="ai-message-bubble min-w-0 bg-white border border-[#e9e9ee] text-[#1f1f24] rounded-2xl rounded-bl-md px-4 py-2.5 sm:px-5 sm:py-3">
-                        <!-- 正在等待第一个字时显示打字动画 -->
-                        <div v-if="!msg.content" class="typing-dots py-1">
-                            <span></span><span></span><span></span>
-                            <span v-if="isLoading && index === currentMessages.length - 1" class="text-xs text-gray-400">
-                                {{ currentStatus || '正在思考…' }}
-                            </span>
-                        </div>
-                        <!-- 使用 v-html 渲染 Markdown 解析后的 HTML -->
-                        <div v-else class="markdown-body" v-html="renderMarkdown(msg.content)"></div>
+                <div v-else
+                    class="ai-message-bubble min-w-0 bg-white border border-[#e9e9ee] text-[#1f1f24] rounded-2xl rounded-bl-md px-4 py-2.5 sm:px-5 sm:py-3">
+                
+                    <!-- 尚未收到正文时显示思考动画 -->
+                    <div v-if="!msg.content && msg.status === 'pending'" class="typing-dots py-1">
+                        <span></span>
+                        <span></span>
+                        <span></span>
                     </div>
-
+                
+                    <!-- 正文内容 -->
+                    <div v-if="msg.content" class="markdown-body" v-html="renderMarkdown(msg.content)">
+                    </div>
+                
+                    <!-- 状态信息始终独立显示 -->
+                    <div v-if="msg.statusText" class="typing-text text-xs text-gray-400 mt-2">
+                        {{ msg.statusText }}
+                    </div>
+                </div>
                     <!-- 用户头像 -->
                     <div v-if="msg.role === 'user'"
                         class="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center text-sm bg-[#f2f2f4]">
@@ -408,10 +420,10 @@
                     <textarea v-model="inputText" @keydown.enter.prevent="sendMessage" placeholder="输入你的问题… 回车即可发送"
                         rows="1"
                         class="flex-1 bg-transparent border-none outline-none text-base text-[#1f1f24] resize-none h-[40px] leading-[40px] max-h-[120px] overflow-y-auto placeholder:text-gray-400"
-                        :disabled="isLoading"></textarea>
-                    <button v-if="isLoading" @click="stopGeneration"
-                        class="ml-2 sm:ml-4 bg-[#f2f2f4] hover:bg-[#e6e6e9] text-[#1f1f24] px-4 sm:px-5 h-9 sm:h-10 rounded-xl font-medium transition-colors duration-200">
-                        停止
+                        :disabled="isCurrentSessionLoading"></textarea>
+                    <button v-if="isCurrentSessionLoading" @click="stopGeneration" :disabled="isCurrentSessionStopping"
+                        class="ml-2 sm:ml-4 bg-[#f2f2f4] hover:bg-[#e6e6e9] disabled:opacity-60 disabled:cursor-not-allowed text-[#1f1f24] px-4 sm:px-5 h-9 sm:h-10 rounded-xl font-medium transition-colors duration-200">
+                        {{ isCurrentSessionStopping ? '正在停止…' : '停止' }}
                     </button>
                     <button v-else @click="sendMessage"
                         class="ml-2 sm:ml-4 bg-[#1f1f24] hover:bg-black text-white px-4 sm:px-6 h-9 sm:h-10 rounded-xl font-medium transition-colors duration-200">
@@ -430,11 +442,35 @@
                 // --- 状态管理 ---
                 const sessions = ref([]);
                 const currentSessionId = ref(null);
-                const currentStatus = ref('正在思考…');
-                const inputText = ref('');
-                const isLoading = ref(false);
-                // 当前请求控制器：用于中断正在执行的 SSE 请求
-                const activeRequest  = ref(null);
+                // 输入草稿也按会话保存，避免切换会话时把上一会话的文字带过去。
+                const inputText = computed({
+                    get() {
+                        const session = sessions.value.find(
+                            item => item.id === currentSessionId.value
+                        );
+                        return session?.draft || '';
+                    },
+                    set(value) {
+                        const session = sessions.value.find(
+                            item => item.id === currentSessionId.value
+                        );
+                        if (session) session.draft = value;
+                    }
+                });
+                // 请求按会话隔离：切换/新建会话不会串用其他会话的停止状态。
+                const activeRequests = new Map();
+                const isCurrentSessionLoading = computed(() => {
+                    const session = sessions.value.find(
+                        item => item.id === currentSessionId.value
+                    );
+                    return Boolean(session?.isGenerating);
+                });
+                const isCurrentSessionStopping = computed(() => {
+                    const session = sessions.value.find(
+                        item => item.id === currentSessionId.value
+                    );
+                    return Boolean(session?.isStopping);
+                });
                 const isSidebarOpen = ref(true);
                 const chatBox = ref(null);
 
@@ -455,41 +491,66 @@
                     );
                 };
                 // --- 数据持久化 (LocalStorage) ---
-                const loadData = () => {
-                    const saved = localStorage.getItem('vue_chat_sessions');
-                    if (saved) {
-                        sessions.value = JSON.parse(saved);
+               const loadData = () => {
+                    try {
+                        const saved = localStorage.getItem('vue_chat_sessions');
 
-                        // 清理刷新前请求中断留下的空白 AI 占位消息
-                        sessions.value.forEach(session => {
-                            if (!Array.isArray(session.messages)) {
-                                session.messages = [];
-                                return;
+                        if (saved) {
+                            const data = JSON.parse(saved);
+
+                            if (!Array.isArray(data)) {
+                                throw new Error('会话数据格式不正确');
                             }
 
-                            const lastMessage = session.messages[session.messages.length - 1];
-                           if (
-                                lastMessage &&
-                                lastMessage.role === 'ai' &&
-                                (!lastMessage.content || lastMessage.content === '正在思考...')
-                            ) {
-                                session.messages.pop();
+                            sessions.value = data;
+
+                            sessions.value.forEach(session => {
+                                if (!Array.isArray(session.messages)) {
+                                    session.messages = [];
+                                }
+
+                                // 页面刷新后，浏览器中的请求已经不存在，清理残留状态。
+                                session.isGenerating = false;
+                                session.isStopping = false;
+                                session.draft = typeof session.draft === 'string' ? session.draft : '';
+                                session.messages.forEach(message => {
+                                    if (
+                                        message.role === 'ai' &&
+                                        ['pending', 'streaming', 'stopping'].includes(message.status)
+                                    ) {
+                                        message.status = 'interrupted';
+                                        message.statusText = '页面刷新或关闭，生成已中断。';
+                                    }
+                                });
+                            });
+
+                            if (sessions.value.length > 0) {
+                                currentSessionId.value =
+                                    sessions.value[sessions.value.length - 1].id;
+                            } else {
+                                createNewChat();
                             }
-                        });
 
-                        // 将清理结果同步回本地缓存，避免下次刷新再次出现灰点
-                        localStorage.setItem('vue_chat_sessions', JSON.stringify(sessions.value));
-
-                        if (sessions.value.length > 0) {
-                            currentSessionId.value = sessions.value[sessions.value.length - 1].id;
+                        } else {
+                            createNewChat();
                         }
-                    } else {
+
+                    } catch (error) {
+                        console.error('读取会话数据失败：', error);
+
+                        localStorage.removeItem('vue_chat_sessions');
+
+                        sessions.value = [];
                         createNewChat();
                     }
                 };
 
                 const saveData = () => {
-                    localStorage.setItem('vue_chat_sessions', JSON.stringify(sessions.value));
+                    try{
+                        localStorage.setItem('vue_chat_sessions', JSON.stringify(sessions.value));
+                    } catch (error) {
+                        console.error('存储会话数据失败：', error);
+                    }
                 };
 
                 // --- 计算属性：当前会话的消息 ---
@@ -509,7 +570,14 @@
 
                 // --- 方法：会话管理 ---
                 const createNewChat = () => {
-                    const newSession = { id: Date.now(), title: '新的对话', messages: [] };
+                    const newSession = {
+                        id: crypto.randomUUID(),
+                        title: '新的对话',
+                        messages: [],
+                        draft: '',
+                        isGenerating: false,
+                        isStopping: false
+                    };
                     sessions.value.push(newSession);
                     currentSessionId.value = newSession.id;
                     saveData();
@@ -523,6 +591,22 @@
                 };
 
                 const deleteChat = (id) => {
+                    // 删除会话时，只取消该会话自己的请求。
+                    const request = activeRequests.get(id);
+                    if (request) {
+                        request.stopRequested = true;
+                        request.controller.abort();
+                        if (request.reader) {
+                            request.reader.cancel('会话已删除').catch(() => {});
+                        }
+                    }
+
+                    const targetSession = sessions.value.find(s => s.id === id);
+                    if (targetSession) {
+                        targetSession.isGenerating = false;
+                        targetSession.isStopping = false;
+                    }
+
                     sessions.value = sessions.value.filter(s => s.id !== id);
                     if (currentSessionId.value === id) {
                         currentSessionId.value = sessions.value.length > 0 ? sessions.value[0].id : null;
@@ -533,6 +617,12 @@
 
                 // --- 方法：点击引导话题快捷提问 ---
                 const quickAsk = (tip) => {
+                    const session = sessions.value.find(
+                        item => item.id === currentSessionId.value
+                    );
+                    // 只检查当前会话，不能被其他会话的请求阻塞。
+                    if (!session || session.isGenerating) return;
+
                     // 快捷入口显示简短文案，实际发送明确的任务要求，减少格式混乱。
                     if (tip.includes('用 Markdown 写一份周报模板')) {
                         inputText.value = `请生成一份可直接填写的中文周报模板。
@@ -585,36 +675,37 @@
 
                 // --- 方法：停止当前 AI 生成 ---
                 const stopGeneration = () => {
-                    const request = activeRequest.value;
-
-                    if (!request) return;
+                    // 停止按钮只操作当前正在查看的会话。
+                    const sessionId = currentSessionId.value;
+                    const request = activeRequests.get(sessionId);
+                    if (!request || request.stopRequested) return;
 
                     request.stopRequested = true;
+                    const session = sessions.value.find(item => item.id === sessionId);
+                    if (session) session.isStopping = true;
 
                     const message = findRequestMessage(request);
-
                     if (message) {
-                        message.statusText = '正在停止生成...';
+                        message.status = 'stopping';
+                        message.statusText = '正在停止生成…';
                     }
 
+                    // AbortController 会同时中断 fetch 和响应流读取。
                     request.controller.abort();
                 };
 
                 // --- 方法：发送消息与接收流 ---
                 const sendMessage = async () => {
                     const text = inputText.value.trim();
-
-                    if (!text || isLoading.value || !currentSessionId.value) {
-                        return;
-                    }
-
                     const sessionId = currentSessionId.value;
+                    if (!text || !sessionId) return;
 
                     const session = sessions.value.find(
                         item => item.id === sessionId
                     );
 
-                    if (!session) return;
+                    // 同一个会话不允许重复提交；其他会话的请求互不影响。
+                    if (!session || session.isGenerating) return;
 
                     // 添加用户消息
                     session.messages.push({
@@ -642,7 +733,8 @@
 
                     session.messages.push(aiMessage);
 
-                    isLoading.value = true;
+                    session.isGenerating = true;
+                    session.isStopping = false;
 
                     const controller = new AbortController();
 
@@ -653,7 +745,7 @@
                         stopRequested: false
                     };
 
-                    activeRequest.value = request;
+                    activeRequests.set(sessionId, request);
 
                     if (currentSessionId.value === sessionId) {
                         scrollToBottom();
@@ -702,7 +794,7 @@
                         if (dataStr === '[DONE]') {
                             receivedDone = true;
 
-                            if (aiMessage.status === 'pending') {
+                            if (['pending', 'streaming'].includes(aiMessage.status)) {
                                 aiMessage.status = 'completed';
                                 aiMessage.statusText = '';
                             }
@@ -718,6 +810,7 @@
                             }
 
                             if (data.content) {
+                                aiMessage.status = 'streaming';
                                 aiMessage.content += data.content;
                                 aiMessage.statusText = '';
 
@@ -757,9 +850,10 @@
                         }
 
                         const reader = response.body.getReader();
+                        request.reader = reader;
                         const decoder = new TextDecoder('utf-8');
 
-                        while (!receivedDone) {
+                        while (!receivedDone && !request.stopRequested) {
                             const { done, value } = await reader.read();
 
                             if (done) break;
@@ -790,44 +884,61 @@
                         }
 
                         // 连接结束但没有收到 DONE
-                        if (
+                       if (request.stopRequested) {
+                            aiMessage.status = 'stopped';
+                            aiMessage.statusText = '已停止生成';
+
+                        } else if (
                             !receivedDone &&
-                            aiMessage.status === 'pending'
+                            ['pending', 'streaming'].includes(aiMessage.status)
                         ) {
                             aiMessage.status = 'interrupted';
                             aiMessage.statusText = '连接提前结束，回答可能不完整。';
                         }
 
                     } catch (error) {
-                        if (error.name === 'AbortError') {
+                        if (
+                            request.stopRequested ||
+                            error.name === 'AbortError'
+                        ) {
                             aiMessage.status = 'stopped';
                             aiMessage.statusText = '已停止生成';
+
                         } else {
                             aiMessage.status = 'error';
                             aiMessage.statusText = '请求失败：' + error.message;
 
                             console.error('聊天请求失败：', error);
                         }
-
                     } finally {
-                        // 只清理当前请求，不能影响其他请求
-                        if (activeRequest.value === request) {
-                            activeRequest.value = null;
-                            isLoading.value = false;
-                            currentStatus.value = '';
+                        request.reader = null;
+
+                        // 防止旧请求的 finally 清理其他会话的新请求状态。
+                        if (activeRequests.get(sessionId) === request) {
+                            activeRequests.delete(sessionId);
+                            session.isGenerating = false;
+                            session.isStopping = false;
                         }
 
                         saveData();
                     }
                 };
                 // --- 工具：Markdown 渲染 ---
-                const renderMarkdown = (text) => {
+               const renderMarkdown = (text) => {
                     if (!text) return '';
 
-                    // 不用正则改写 Markdown 结构，避免破坏表格、列表和代码块。
-                    return marked.parse(String(text).replace(/\r\n?/g, '\n'), {
-                        gfm: true,
-                        breaks: true
+                    const html = marked.parse(
+                        String(text).replace(/\r\n?/g, '\n'),
+                        {
+                            gfm: true,
+                            breaks: true
+                        }
+                    );
+
+                    return DOMPurify.sanitize(html, {
+                        USE_PROFILES: {
+                            html: true
+                        }
                     });
                 };
 
@@ -855,7 +966,8 @@
                     currentSessionId,
                     currentMessages,
                     inputText,
-                    isLoading,
+                    isCurrentSessionLoading,
+                    isCurrentSessionStopping,
                     isSidebarOpen,
                     chatBox,
                     suggestions,
